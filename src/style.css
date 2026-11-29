@@ -339,3 +339,27 @@ details p { margin-top: 5px; }
 #final-card dt { color: var(--muted); font-size: .75rem; font-weight: 650; margin-top: 9px; }
 #final-card dd { margin: 3px 0 0; font-size: .82rem; line-height: 1.48; overflow-wrap: anywhere; }
 
+.cable-banner[hidden] { display: none !important; }
+.cable-banner {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: min(640px, calc(100% - 24px)); z-index: 15;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  background: rgba(15, 23, 38, 0.94); backdrop-filter: blur(8px);
+  color: #f1f5f9; border: 1px solid rgba(56, 189, 248, 0.55); border-radius: 11px;
+  padding: 10px 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36); pointer-events: auto;
+}
+.cable-banner-body { min-width: 0; display: grid; gap: 3px; }
+.cable-banner-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+.cable-badge {
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  padding: 2px 7px; border-radius: 999px; background: #1e3a5f; color: #7dd3fc;
+}
+#cable-banner-route { font-size: 12px; color: #e2e8f0; line-height: 1.4; }
+.cable-banner-detail { font-size: 11px; color: #94a3b8; line-height: 1.35; }
+#cable-banner-close {
+  background: transparent; border: 1px solid #334155; color: #cbd5e1;
+  min-height: 28px; width: 28px; padding: 0; border-radius: 6px; flex-shrink: 0;
+}
+#cable-banner-close:hover { background: #1e293b; color: #fff; border-color: #64748b; }
+
+

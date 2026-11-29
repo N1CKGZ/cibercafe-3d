@@ -136,6 +136,32 @@ function closeTourModal(resumeTour = true) {
   }
 }
 
+const cableBanner = element('cable-banner');
+const cableBannerBadge = element('cable-banner-badge');
+const cableBannerTitle = element('cable-banner-title');
+const cableBannerRoute = element('cable-banner-route');
+const cableBannerDetail = element('cable-banner-detail');
+const cableBannerClose = element<HTMLButtonElement>('cable-banner-close');
+
+function onCableSelect(info: import('./maquette56-extras.ts').CableInfo | null) {
+  if (!info) {
+    cableBanner.hidden = true;
+    finalPanelUI?.showCable(null);
+    return;
+  }
+  cableBannerBadge.textContent = info.category;
+  cableBannerTitle.textContent = info.title;
+  cableBannerRoute.textContent = `Recorrido: ${info.route}`;
+  cableBannerDetail.textContent = info.detail;
+  cableBanner.hidden = false;
+  finalPanelUI?.showCable(info);
+}
+
+cableBannerClose.addEventListener('click', e => {
+  e.stopPropagation();
+  viewer?.selectCable(null);
+});
+
 let viewer: ReturnType<typeof createViewer> | undefined;
 try {
   viewer = createViewer(
@@ -151,6 +177,7 @@ try {
     zone => onZoneState(zone),
     target => onInspectTarget(target),
     targetId => openTourModal(targetId),
+    onCableSelect,
   );
 } catch (error) {
   element('renderer-error').hidden = false;
@@ -260,6 +287,7 @@ const finalPanelUI = finalUI(
       showNetwork();
     }
   },
+  () => viewer?.selectCable(null),
 );
 let isMaquette = false;
 let previousLayout = '';

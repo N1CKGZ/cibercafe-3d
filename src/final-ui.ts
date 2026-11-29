@@ -2,6 +2,7 @@ import { createModel } from './model.ts';
 import type { Network } from './network.ts';
 import { equipmentFicha, vlans } from './network-design.ts';
 import { m56ClimatePairs, m56StationConnections } from './maquette56-extras.ts';
+import type { CableInfo } from './maquette56-extras.ts';
 
 export type FinalOptions = {
   station: string;
@@ -31,6 +32,7 @@ export function finalUI(
   network: Network,
   onChange: (options: FinalOptions) => void,
   onAction: (action: 'station' | 'rack' | 'reset', stationId?: string) => void,
+  onClearCable?: () => void,
 ) {
   const model = createModel('maquette56x71', 'occupied');
   const connections = m56StationConnections(model, network);
@@ -51,6 +53,7 @@ export function finalUI(
   };
 
   let options = defaultFinalOptions();
+  let activeCable: CableInfo | null = null;
 
   // Populate equipment & station selector
   const optGroup = (label: string, entries: [string, string][]) => {
@@ -78,7 +81,6 @@ export function finalUI(
   );
 
   function renderCard() {
-    const id = options.station;
     const h3 = document.createElement('h3');
     const dl = document.createElement('dl');
     const add = (rows: [string, string][]) => {
@@ -91,6 +93,22 @@ export function finalUI(
       }
     };
 
+    if (activeCable) {
+      h3.textContent = activeCable.title;
+      add([
+        ['Tipo de cable', activeCable.category],
+        ['Recorrido completo resaltado', activeCable.route],
+        ['Detalle técnico', activeCable.detail],
+      ]);
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.textContent = 'Quitar resaltado de cable';
+      clearBtn.addEventListener('click', () => onClearCable?.());
+      card.replaceChildren(h3, dl, clearBtn);
+      return;
+    }
+
+    const id = options.station;
     const conn = connections.find(c => c.id === id);
     if (conn) {
       const link = network.links.find(l => l.equipment === conn.id)!;
@@ -159,11 +177,11 @@ export function finalUI(
 
     h3.textContent = 'Cómo se conecta cada computadora';
     add([
+      ['Haz clic en cualquier cable', 'Al tocar cualquier cable (Ethernet, luz, video, teclado, mouse, UPS o HVAC) se ilumina TODO su recorrido de inicio a fin y te indica qué es.'],
       ['No van directo al piso', 'Cada puesto (PC-01 a PC-25 y ADM-01) tiene su propia caja de servicio CS-* fijada debajo de la mesa.'],
       ['Ethernet (Estrella)', 'El gabinete se enchufa con latiguillo azul al Jack RJ45 (TR-01 a TR-26). De ahí el Cat6 baja al ducto azul y llega individualmente a PP-01 y SW-01 (48 puertos).'],
       ['Luz eléctrica', 'En la misma caja hay un enchufe dúplex (PE-*) alimentado desde TE-01 en canaleta naranja separada. Ahí se conectan 2 cables negros: gabinete y monitor.'],
-      ['Periféricos y video', 'Teclado, mouse y cable de video del monitor van directo al gabinete (cables grises).'],
-      ['Tip de inspección', 'Pulsa «Acercar conexiones del puesto» para ver de cerca el enchufe dúplex, el Jack RJ45 y todos los cables conectados debajo de la mesa.'],
+      ['Periféricos y video', 'Teclado, mouse y cable de video del monitor van directo al gabinete (cables grises curvos detrás de la mesa).'],
     ]);
     card.replaceChildren(h3, dl);
   }
@@ -182,6 +200,7 @@ export function finalUI(
   }
 
   select.addEventListener('change', () => {
+    activeCable = null;
     options = {
       ...options,
       station: select.value,
@@ -207,6 +226,7 @@ export function finalUI(
   });
 
   rackBtn.addEventListener('click', () => {
+    activeCable = null;
     options = { ...options, station: 'RACK-01', focusStation: null };
     syncControls();
     onChange({ ...options });
@@ -214,6 +234,7 @@ export function finalUI(
   });
 
   resetBtn.addEventListener('click', () => {
+    activeCable = null;
     options = defaultFinalOptions();
     syncControls();
     onChange({ ...options });
@@ -225,10 +246,15 @@ export function finalUI(
   return {
     getOptions: () => ({ ...options }),
     select(id: string) {
+      activeCable = null;
       if (![...select.options].some(o => o.value === id)) return;
       options = { ...options, station: id };
       syncControls();
       onChange({ ...options });
+    },
+    showCable(info: CableInfo | null) {
+      activeCable = info;
+      renderCard();
     },
     refresh() {
       syncControls();

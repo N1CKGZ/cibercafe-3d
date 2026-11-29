@@ -5,7 +5,7 @@ import { inspect, maxX, maxZ, minX, minZ } from '../src/geometry.ts';
 import { buildNetwork } from '../src/network.ts';
 import { portMap } from '../src/network-design.ts';
 import { checkCollision, createObstacles, getZoneName, isNearTechDoor, stepMovement } from '../src/collision.ts';
-import { m56Circuits, m56ClimatePairs, m56PowerSpineX, m56StationConnections } from '../src/maquette56-extras.ts';
+import { m56Circuits, m56ClimatePairs, m56EthernetCableInfo, m56Panel, m56PowerCableInfo, m56PowerSpineX, m56StationConnections } from '../src/maquette56-extras.ts';
 
 const toCm = (meters) => meters * 100 / maquette56SceneSpec.scale;
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
@@ -77,7 +77,7 @@ test('maquette56x71 implementa topología en estrella (48 puertos), electricidad
   assert.equal(m56ClimatePairs.length, 3);
 });
 
-test('cada una de las 26 computadoras tiene caja bajo mesa con Jack RJ45, enchufe dúplex y cordones conectados', () => {
+test('cada una de las 26 computadoras tiene caja bajo mesa, cables curvos sin atravesar la madera y recorridos completos seleccionables', () => {
   const model = createModel('maquette56x71', 'occupied');
   const net = buildNetwork('maquette56x71');
   const connections = m56StationConnections(model, net);
@@ -86,22 +86,30 @@ test('cada una de las 26 computadoras tiene caja bajo mesa con Jack RJ45, enchuf
   assert.equal(new Set(connections.map(c => c.jackId)).size, 26);
   assert.equal(new Set(connections.map(c => c.powerId)).size, 26);
   for (const conn of connections) {
-    // Caja instalada debajo del tablero (no en el aire ni directa al piso)
+    const station = conn.id === 'ADM-01' ? model.admin : model.stations.find(s => s.id === conn.id);
+    const rearEdgeZ = station.desk.z - conn.side * (station.desk.d / 2);
+    // Caja instalada debajo del tablero
     assert.ok(conn.boxCenter.y > 0.20 && conn.boxCenter.y < model.spec.furniture.deskHeight);
     // Jack RJ45 y contacto dúplex separados dentro de la placa
     assert.ok(Math.abs(conn.jackPoint.x - conn.powerUpper.x) >= 0.15);
-    // Cordón Ethernet parte exactamente del Jack RJ45 y llega al gabinete
-    assert.deepEqual(conn.ethernetCord[0], conn.jackPoint);
-    near(conn.ethernetCord.at(-1).z, conn.towerBack.z);
-    // 2 cables eléctricos salen del contacto dúplex (superior al gabinete, inferior al monitor)
-    assert.deepEqual(conn.towerPowerCord[0], conn.powerUpper);
-    near(conn.towerPowerCord.at(-1).z, conn.towerBack.z);
-    assert.deepEqual(conn.monitorPowerCord[0], conn.powerLower);
-    assert.ok(conn.monitorPowerCord.at(-1).y > model.spec.furniture.deskHeight);
-    // Video, teclado y mouse llegan al gabinete
-    near(conn.videoCord.at(-1).z, conn.towerBack.z);
-    near(conn.keyboardCord.at(-1).z, conn.towerBack.z);
-    near(conn.mouseCord.at(-1).z, conn.towerBack.z);
+    // Caída orgánica por gravedad en Ethernet y alimentación del gabinete
+    assert.ok(Math.min(...conn.ethernetCord.map(p => p.y)) < conn.jackPoint.y - 0.08);
+    assert.ok(Math.min(...conn.towerPowerCord.map(p => p.y)) < conn.powerUpper.y - 0.10);
+    // Los cables que suben/bajan del monitor y periféricos pasan POR DETRÁS del borde de la mesa (sin atravesar madera)
+    for (const cord of [conn.monitorPowerCord, conn.videoCord, conn.keyboardCord, conn.mouseCord]) {
+      const hasBehindDeskPoint = cord.some(p => (p.z - rearEdgeZ) * conn.side < -0.02);
+      assert.ok(hasBehindDeskPoint, `cable atraviesa la mesa en ${conn.id}`);
+    }
+    // Ficha y recorrido completo resaltable para Ethernet (hasta PP-01/SW-01) y luz (hasta TE-01)
+    const ethInfo = m56EthernetCableInfo(model, net, conn.id);
+    assert.ok(ethInfo && ethInfo.fullPath.length >= 8);
+    assert.equal(ethInfo.extraPaths.length, 1);
+    const pwrTower = m56PowerCableInfo(model, conn, 'tower');
+    assert.equal(pwrTower.fullPath[0].x, m56Panel.x);
+    assert.equal(pwrTower.extraPaths.length, 1);
+    const pwrMon = m56PowerCableInfo(model, conn, 'monitor');
+    assert.equal(pwrMon.fullPath[0].x, m56Panel.x);
+    assert.equal(pwrMon.extraPaths.length, 1);
   }
 });
 

@@ -20,8 +20,8 @@ import { portMap, trunkColor, vlans } from './network-design.ts';
 import type { PortPair } from './network-design.ts';
 import { createObstacles, getZoneName, isNearTechDoor, stepMovement } from './collision.ts';
 import type { Obstacle } from './collision.ts';
-import { buildMaquette56Extras, m56Panel, m56Ups } from './maquette56-extras.ts';
-import type { Maquette56Groups } from './maquette56-extras.ts';
+import { buildMaquette56Extras, createCurvedTube, m56EthernetCableInfo, m56Panel, m56Ups } from './maquette56-extras.ts';
+import type { CableInfo, Maquette56Groups } from './maquette56-extras.ts';
 import type { FinalOptions } from './final-ui.ts';
 
 type CameraView = 'iso' | 'top' | 'rack' | 'bottom' | 'detail';
@@ -67,6 +67,7 @@ export function createViewer(
   onZoneState?: (zone: string) => void,
   onInspectTarget?: (target: string | null) => void,
   onOpenFicha?: (targetId: string) => void,
+  onCableSelect?: (info: CableInfo | null) => void,
 ) {
   const renderer = new T.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -174,7 +175,9 @@ export function createViewer(
         }
         break;
       case 'KeyF':
-        if (currentLookTarget) {
+        if (currentLookCable) {
+          selectCable(currentLookCable);
+        } else if (currentLookTarget) {
           onOpenFicha?.(currentLookTarget);
         }
         break;
@@ -623,15 +626,28 @@ export function createViewer(
       networkGroup.add(mesh);
       return mesh;
     }
+    const m56EthCache = new Map<string, CableInfo>();
+    const ethInfoForDuct = (cableId: string) => {
+      if (activeSpec.layoutGroup !== 'maquette56x71' || !currentModel) return undefined;
+      const link = network.links.find(l => l.id === cableId);
+      if (!link) return undefined;
+      if (!m56EthCache.has(link.equipment)) {
+        const info = m56EthernetCableInfo(currentModel, network, link.equipment);
+        if (info) m56EthCache.set(link.equipment, info);
+      }
+      return m56EthCache.get(link.equipment);
+    };
     for (const duct of network.ducts) {
       const a = projected(duct.from);
       const b = projected(duct.to);
       const [width, depth] = sectionSize[duct.section];
+      const ductCableInfo = ethInfoForDuct(selected?.id ?? duct.cables[0]);
       if (options.ducts) {
         const mesh = bar(a, b, width, depth, supportMaterial);
         if (mesh) {
           tag(mesh, 'duct', duct.id);
           mesh.userData.segment = duct.id;
+          if (ductCableInfo) mesh.userData.cableInfo = ductCableInfo;
         }
         for (const p of [a, b]) {
           const key = p.toArray().join(',');
@@ -646,6 +662,7 @@ export function createViewer(
         if (mesh) {
           tag(mesh, 'cable', selected?.id ?? duct.cables[0]);
           mesh.userData.segment = duct.id;
+          if (ductCableInfo) mesh.userData.cableInfo = ductCableInfo;
         }
       }
     }
@@ -1119,8 +1136,84 @@ export function createViewer(
     }
   }
 
+  const cableHighlightGroup = new T.Group();
+  scene.add(cableHighlightGroup);
+  let selectedCableInfo: CableInfo | null = null;
+  let currentLookCable: CableInfo | null = null;
+  const dimmedCableMats = new Map<T.Mesh, T.Material | T.Material[]>();
+  const dimCableMat = new T.MeshStandardMaterial({ color: 0x9aa8b8, transparent: true, opacity: 0.28, depthWrite: false, roughness: 0.9 });
+
+  function restoreDimmedCables() {
+    for (const [mesh, mat] of dimmedCableMats) mesh.material = mat;
+    dimmedCableMats.clear();
+  }
+
+  function clearCableHighlight() {
+    restoreDimmedCables();
+    for (const child of cableHighlightGroup.children) {
+      if (child instanceof T.Mesh) {
+        child.geometry.dispose();
+        if (child.material instanceof T.Material) child.material.dispose();
+      }
+    }
+    cableHighlightGroup.clear();
+  }
+
+  function addHighlightRun(points: NetworkPoint[], radius: number, color: number, curved: boolean) {
+    if (points.length < 2) return;
+    const mat = new T.MeshBasicMaterial({ color });
+    if (curved && points.length >= 3) {
+      const geom = createCurvedTube(points, radius, Math.max(20, points.length * 5), 8);
+      const mesh = new T.Mesh(geom, mat);
+      mesh.renderOrder = 5;
+      cableHighlightGroup.add(mesh);
+    } else {
+      const up = new T.Vector3(0, 1, 0);
+      for (let i = 1; i < points.length; i++) {
+        const a = new T.Vector3(points[i - 1].x, points[i - 1].y, points[i - 1].z);
+        const b = new T.Vector3(points[i].x, points[i].y, points[i].z);
+        const delta = b.clone().sub(a);
+        const len = delta.length();
+        if (len < 1e-6) continue;
+        const cyl = new T.Mesh(new T.CylinderGeometry(radius, radius, len, 8), mat);
+        cyl.position.copy(a).lerp(b, 0.5);
+        cyl.quaternion.setFromUnitVectors(up, delta.normalize());
+        cyl.renderOrder = 5;
+        cableHighlightGroup.add(cyl);
+      }
+    }
+    // Puntos de inicio y fin resaltados para ubicar ambos extremos del recorrido
+    for (const end of [points[0], points[points.length - 1]]) {
+      const dot = new T.Mesh(new T.SphereGeometry(radius * 1.65, 10, 10), mat);
+      dot.position.set(end.x, end.y, end.z);
+      dot.renderOrder = 6;
+      cableHighlightGroup.add(dot);
+    }
+  }
+
+  function selectCable(info: CableInfo | null) {
+    selectedCableInfo = info;
+    clearCableHighlight();
+    if (info) {
+      // Atenuar ligeramente el resto de cables para que el recorrido completo destaque sin ruido
+      for (const mesh of m56Arch?.extras?.clickableCables ?? []) {
+        const meshInfo = mesh.userData.cableInfo as CableInfo | undefined;
+        if (meshInfo?.id === info.id) continue;
+        if (!dimmedCableMats.has(mesh)) dimmedCableMats.set(mesh, mesh.material);
+        mesh.material = dimCableMat;
+      }
+      addHighlightRun(info.fullPath, 0.019, info.highlightColor, Boolean(info.curved));
+      for (const extra of info.extraPaths ?? []) {
+        addHighlightRun(extra, 0.016, info.highlightColor, extra.length >= 4);
+      }
+    }
+    onCableSelect?.(info);
+    renderer.shadowMap.needsUpdate = true;
+  }
+
   function setFinalOptions(options: FinalOptions | null) {
     finalOptions = options;
+    if (!options) selectCable(null);
     if (!options && view === 'detail') setView('iso');
     else {
       applyFinalMode();
@@ -1279,6 +1372,30 @@ export function createViewer(
   window.addEventListener('pointerup', () => {
     isDraggingLook = false;
   });
+  function visibleCableHit(maxDist = Infinity): { info: CableInfo; distance: number } | null {
+    const candidates: T.Object3D[] = [];
+    const extras = activeArch.extras;
+    if (extras) {
+      for (const mesh of extras.clickableCables) {
+        let visible = true;
+        for (let p: T.Object3D | null = mesh; p; p = p.parent) {
+          if (!p.visible) { visible = false; break; }
+        }
+        if (visible) candidates.push(mesh);
+      }
+    }
+    if (networkGroup.visible) {
+      for (const child of networkGroup.children) {
+        if (child.visible && child.userData.cableInfo) candidates.push(child);
+      }
+    }
+    if (!candidates.length) return null;
+    const hit = raycaster.intersectObjects(candidates, false)[0];
+    if (!hit || hit.distance > maxDist) return null;
+    const info = hit.object.userData.cableInfo as CableInfo | undefined;
+    return info ? { info, distance: hit.distance } : null;
+  }
+
   renderer.domElement.addEventListener('pointerup', e => {
     if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.z) > 5) return;
     const r = renderer.domElement.getBoundingClientRect();
@@ -1289,6 +1406,15 @@ export function createViewer(
       const doorHit = raycaster.intersectObjects(activeArch.techDoorMeshes)[0];
       if (doorHit && doorHit.distance < 3.0) {
         toggleTechDoor();
+        return;
+      }
+      const cableHit = visibleCableHit(4.0);
+      if (cableHit) {
+        selectCable(selectedCableInfo?.id === cableHit.info.id ? null : cableHit.info);
+        return;
+      }
+      if (currentLookCable) {
+        selectCable(selectedCableInfo?.id === currentLookCable.id ? null : currentLookCable);
         return;
       }
       if (currentLookTarget) {
@@ -1327,19 +1453,33 @@ export function createViewer(
     }
 
     const first = zones.visible ? raycaster.intersectObjects(picks)[0] : undefined;
+    const cableHit = visibleCableHit();
     const rackHit = raycaster.intersectObjects(activeArch.rackMeshes)[0];
+    const equipHit = (networkGroup.children.length || finalOptions)
+      ? raycaster.intersectObjects(objects.children, true)[0]
+      : undefined;
+
+    if (cableHit && (!rackHit || cableHit.distance <= rackHit.distance + 0.08) &&
+      (!equipHit || cableHit.distance <= equipHit.distance + 0.08)) {
+      selectCable(selectedCableInfo?.id === cableHit.info.id ? null : cableHit.info);
+      return;
+    }
     if (rackHit && (!first || rackHit.distance < first.distance)) {
+      selectCable(null);
       onEquipment(rackHit.object.name, rackHit.object.userData.port);
       return;
     }
-    if (networkGroup.children.length || finalOptions) {
-      const equipment = raycaster.intersectObjects(objects.children, true)[0];
-      if (equipment && (!first || equipment.distance < first.distance)) {
-        onEquipment(equipment.object.parent!.name);
-        return;
-      }
+    if (equipHit && (!first || equipHit.distance < first.distance)) {
+      selectCable(null);
+      onEquipment(equipHit.object.parent!.name);
+      return;
     }
-    if (first) onPassage(first.object.userData.id);
+    if (first) {
+      selectCable(null);
+      onPassage(first.object.userData.id);
+    } else if (selectedCableInfo) {
+      selectCable(null);
+    }
   });
   const projected = new T.Vector3();
   const centerReticle = new T.Vector2(0, 0);
@@ -1357,11 +1497,22 @@ export function createViewer(
       onZoneState?.(currentZone);
 
       raycaster.setFromCamera(centerReticle, fpCamera);
+      const cableHit = visibleCableHit(3.0);
       const equipHit = raycaster.intersectObjects([...activeArch.rackMeshes, ...objects.children], true)[0];
-      const targetId = (equipHit && equipHit.distance < 4.0) ? resolveEquipmentId(equipHit.object) : null;
-      if (targetId !== currentLookTarget) {
-        currentLookTarget = targetId;
-        onInspectTarget?.(targetId);
+      if (cableHit && (!equipHit || cableHit.distance <= equipHit.distance + 0.08)) {
+        currentLookCable = cableHit.info;
+        const labelText = cableHit.info.title;
+        if (labelText !== currentLookTarget) {
+          currentLookTarget = labelText;
+          onInspectTarget?.(labelText);
+        }
+      } else {
+        currentLookCable = null;
+        const targetId = (equipHit && equipHit.distance < 4.0) ? resolveEquipmentId(equipHit.object) : null;
+        if (targetId !== currentLookTarget) {
+          currentLookTarget = targetId;
+          onInspectTarget?.(targetId);
+        }
       }
     } else {
       controls.update();
@@ -1381,7 +1532,7 @@ export function createViewer(
     renderer.render(scene, activeCamera);
   });
   return {
-    showZones, showNetwork, setView, setMaquette, setConstructionPhase, showFloor, setInfrastructure, setFinalOptions, focusFinalStation, focusMaquette, focusClimate, center: () => setView(view),
+    showZones, showNetwork, setView, setMaquette, setConstructionPhase, showFloor, setInfrastructure, setFinalOptions, focusFinalStation, selectCable, focusMaquette, focusClimate, center: () => setView(view),
     zoom(factor: number) { camera.zoom = T.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom); camera.updateProjectionMatrix(); },
     layers(dimensions: boolean, circulation: boolean) {
       userDimensions = dimensions;

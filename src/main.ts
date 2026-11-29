@@ -1,4 +1,5 @@
 import { inspectionUI } from './inspection-ui.ts';
+import { finalUI } from './final-ui.ts';
 import { buildInfrastructure, panel } from './infrastructure.ts';
 import './style.css';
 import { inspect, maxX, meters, minX } from './geometry.ts';
@@ -212,8 +213,8 @@ const guide = constructionGuide(maquette, network,
     selectMaterial(kind, id);
   });
 const materialItem = element<HTMLSelectElement>('material-item');
-const modes = [element('mode-technical'), element('mode-maquette'), element('mode-infrastructure')];
-type ViewerMode = 'technical' | 'maquette' | 'infrastructure';
+const modes = [element('mode-technical'), element('mode-maquette'), element('mode-infrastructure'), element('mode-final')];
+type ViewerMode = 'technical' | 'maquette' | 'infrastructure' | 'final';
 let viewerMode: ViewerMode = 'technical';
 const infrastructureUI = inspectionUI(network, infrastructure,
   options => { if (viewerMode === 'infrastructure') viewer?.setInfrastructure(options, infrastructureUI.select); },
@@ -222,6 +223,44 @@ const infrastructureUI = inspectionUI(network, infrastructure,
     element('iso').setAttribute('aria-pressed', String(view === 'iso'));
     element('top').setAttribute('aria-pressed', 'false');
   });
+const finalPanelUI = finalUI(
+  networkM56,
+  options => {
+    if (viewerMode !== 'final') return;
+    const link = networkM56.links.find(l => l.equipment === options.station);
+    networkLink.value = link?.id ?? '';
+    showAll = !link && options.ethernet;
+    networkLayers[0].checked = options.ethernet;
+    networkLayers[1].checked = options.ethernet;
+    networkLayers[2].checked = false;
+    equipment.value = options.station;
+    equipmentLabels.checked = options.labels;
+    viewer?.setFinalOptions(options);
+    showNetwork();
+  },
+  (action, stationId) => {
+    if (viewerMode !== 'final') return;
+    if (action === 'station' && stationId) {
+      rackView = false;
+      viewer?.focusFinalStation(stationId);
+      element('iso').setAttribute('aria-pressed', 'false');
+      element('top').setAttribute('aria-pressed', 'false');
+      showNetwork();
+    } else if (action === 'rack') {
+      rackView = true;
+      viewer?.setView('rack');
+      element('iso').setAttribute('aria-pressed', 'false');
+      element('top').setAttribute('aria-pressed', 'false');
+      showNetwork();
+    } else {
+      rackView = false;
+      viewer?.setView('iso');
+      element('iso').setAttribute('aria-pressed', 'true');
+      element('top').setAttribute('aria-pressed', 'false');
+      showNetwork();
+    }
+  },
+);
 let isMaquette = false;
 let previousLayout = '';
 let previousChair = '';
@@ -373,9 +412,11 @@ function showMaterialsInventory() {
 function setMode(next: ViewerMode) {
   if (next === viewerMode) return;
   const wasTechnical = viewerMode === 'technical';
-  const enabled = next !== 'technical';
+  const enabled = next === 'maquette' || next === 'infrastructure';
+  const isFinal = next === 'final';
   viewer?.exitTour();
   viewer?.setInfrastructure(null);
+  if (!isFinal) viewer?.setFinalOptions(null);
   guide.close();
   if (wasTechnical) {
     previousLayout = layout.value;
@@ -388,36 +429,48 @@ function setMode(next: ViewerMode) {
     chair.value = 'occupied';
     floorView.value = 'closed';
     hatchOpen = false;
+  } else if (isFinal) {
+    layout.value = 'maquette56x71';
+    chair.value = 'occupied';
   } else {
-    layout.value = previousLayout;
-    chair.value = previousChair;
+    layout.value = previousLayout || defaultLayout;
+    chair.value = previousChair || 'occupied';
   }
   document.body.classList.toggle('maquette-mode', next === 'maquette');
   document.body.classList.toggle('infrastructure-mode', next === 'infrastructure');
+  document.body.classList.toggle('final-mode', isFinal);
   element('maquette-panel').hidden = next !== 'maquette';
   element('infrastructure-panel').hidden = next !== 'infrastructure';
+  element('final-panel').hidden = !isFinal;
   document.querySelector('.inspector')!.setAttribute('aria-labelledby',
-    next === 'maquette' ? 'maquette-title' : next === 'infrastructure' ? 'infrastructure-title' : 'inspector-title');
+    next === 'maquette' ? 'maquette-title'
+      : next === 'infrastructure' ? 'infrastructure-title'
+      : isFinal ? 'final-title' : 'inspector-title');
   tourStart.hidden = enabled;
   for (const [index, button] of modes.entries()) {
-    button.setAttribute('aria-pressed', String(index === ['technical', 'maquette', 'infrastructure'].indexOf(next)));
+    button.setAttribute('aria-pressed', String(index === ['technical', 'maquette', 'infrastructure', 'final'].indexOf(next)));
   }
   viewer?.setMaquette(enabled, selectMaterial);
   viewer?.setView('iso');
   element('iso').setAttribute('aria-pressed', 'true');
   element('top').setAttribute('aria-pressed', 'false');
   if (enabled) { applyFloor(); applyRegister(); }
-  viewer?.layers(!enabled && dimensions.checked, !enabled && circulation.checked);
+  viewer?.layers(!enabled && !isFinal && dimensions.checked, !enabled && !isFinal && circulation.checked);
   showMaterial();
   updateModel();
   if (next === 'infrastructure') infrastructureUI.refresh();
-  if (enabled) document.querySelector('.view-hint')!.textContent = next === 'infrastructure'
-    ? 'Selecciona una computadora para seguir Ethernet y electricidad.' : 'Selecciona una pieza para ver sus materiales.';
+  if (isFinal) finalPanelUI.refresh();
+  if (enabled || isFinal) document.querySelector('.view-hint')!.textContent = isFinal
+    ? 'Selecciona una computadora o pulsa «Acercar conexiones del puesto» para ver enchufes RJ45 y luz.'
+    : next === 'infrastructure'
+      ? 'Selecciona una computadora para seguir Ethernet y electricidad.'
+      : 'Selecciona una pieza para ver sus materiales.';
 }
 
 modes[0].addEventListener('click', () => setMode('technical'));
 modes[1].addEventListener('click', () => setMode('maquette'));
 modes[2].addEventListener('click', () => setMode('infrastructure'));
+modes[3].addEventListener('click', () => setMode('final'));
 materialItem.addEventListener('change', showMaterial);
 showMaterialsInventory();
 function updateHeaderStats(layoutId: LayoutId) {
@@ -493,6 +546,10 @@ function showNetwork() {
 }
 
 function selectEquipment(id: string, port?: number) {
+  if (viewerMode === 'final') {
+    finalPanelUI.select(id);
+    return;
+  }
   const net = activeNetwork();
   equipment.value = id;
   activePort = port ? portPair(id, port) : undefined;
@@ -678,6 +735,7 @@ for (const view of ['iso', 'top'] as const) {
   element(view).addEventListener('click', () => {
     rackView = false;
     element('rack-view').setAttribute('aria-pressed', 'false');
+    if (viewerMode === 'final') finalPanelUI.resetFocus();
     if (isMaquette && floorView.value === 'bottom') {
       floorView.value = 'hidden';
       applyFloor();
@@ -686,8 +744,8 @@ for (const view of ['iso', 'top'] as const) {
     element('iso').setAttribute('aria-pressed', String(view === 'iso'));
     element('top').setAttribute('aria-pressed', String(view === 'top'));
     document.querySelector('.view-hint')!.textContent = view === 'iso'
-      ? 'Arrastra para orbitar · Rueda para acercar'
-      : viewerMode === 'infrastructure' ? 'Selecciona una computadora para seguir sus conexiones.' : isMaquette ? 'Selecciona una pieza para ver sus materiales.' : 'Clic en un pasillo para medir · Rueda para acercar';
+      ? (viewerMode === 'final' ? 'Selecciona una computadora o pulsa «Acercar conexiones del puesto» para ver enchufes RJ45 y luz.' : 'Arrastra para orbitar · Rueda para acercar')
+      : viewerMode === 'final' ? 'Vista superior de Versión final · Rueda para acercar' : viewerMode === 'infrastructure' ? 'Selecciona una computadora para seguir sus conexiones.' : isMaquette ? 'Selecciona una pieza para ver sus materiales.' : 'Clic en un pasillo para medir · Rueda para acercar';
     showNetwork();
   });
 }

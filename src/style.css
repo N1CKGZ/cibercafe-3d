@@ -325,3 +325,17 @@ details p { margin-top: 5px; }
 #connection-card dt { color: var(--muted); font-size: .75rem; margin-top: 10px; }
 #connection-card dd { margin: 4px 0 0; font-size: .83rem; line-height: 1.5; overflow-wrap: anywhere; }
 .infrastructure-legend { border-left: 3px solid #7d9eaf; padding-left: 9px; line-height: 1.7; }
+
+#final-panel[hidden],
+.final-mode .inspector > :not(#final-panel),
+.final-mode .view-footer .legend { display: none; }
+.final-mode #final-panel { border-top: 0; padding: 0; }
+#final-panel > label { display: block; margin: 12px 0 5px; font-size: .83rem; font-weight: 600; }
+#final-panel > p { margin: 6px 0 10px; }
+#final-panel details { margin-top: 12px; }
+.final-toggles { display: grid; grid-template-columns: 1fr; gap: 7px; padding: 8px 0; }
+#final-card h3 { margin: 14px 0 6px; font-size: 13px; }
+#final-card dl { margin: 8px 0; }
+#final-card dt { color: var(--muted); font-size: .75rem; font-weight: 650; margin-top: 9px; }
+#final-card dd { margin: 3px 0 0; font-size: .82rem; line-height: 1.48; overflow-wrap: anywhere; }
+

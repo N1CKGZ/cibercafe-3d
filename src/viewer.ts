@@ -21,6 +21,8 @@ import type { PortPair } from './network-design.ts';
 import { createObstacles, getZoneName, isNearTechDoor, stepMovement } from './collision.ts';
 import type { Obstacle } from './collision.ts';
 import { buildMaquette56Extras, m56Panel, m56Ups } from './maquette56-extras.ts';
+import type { Maquette56Groups } from './maquette56-extras.ts';
+import type { FinalOptions } from './final-ui.ts';
 
 type CameraView = 'iso' | 'top' | 'rack' | 'bottom' | 'detail';
 type FloorView = 'closed' | 'hidden' | 'bottom';
@@ -384,6 +386,7 @@ export function createViewer(
 
   type ArchSet = {
     group: T.Group;
+    slab: T.Mesh;
     upperWalls: T.Mesh[];
     ghostWalls: T.Mesh[];
     rackForeground: T.Mesh[];
@@ -393,13 +396,16 @@ export function createViewer(
     rack: Rect;
     rackDevices: typeof rackDevices;
     serverPosition: NetworkPoint;
+    extras?: Maquette56Groups;
   };
   const classicArch: ArchSet = {
-    group: architecture, upperWalls, ghostWalls, rackForeground,
+    group: architecture, slab, upperWalls, ghostWalls, rackForeground,
     techDoorPivot, techDoorMeshes, rackMeshes, rack, rackDevices, serverPosition,
   };
   let m56Arch: ArchSet | undefined;
   let activeArch: ArchSet = classicArch;
+  let finalOptions: FinalOptions | null = null;
+  const transparentFloorMat = new T.MeshStandardMaterial({ color: colors.floor, transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.85 });
 
   function ensureM56Arch(model: Model): ArchSet {
     if (m56Arch) return m56Arch;
@@ -486,13 +492,17 @@ export function createViewer(
     srvMesh.name = server.id;
     altRackMeshes.push(srvMesh);
 
-    group.add(buildMaquette56Extras(model, box, solid));
+    const extras = buildMaquette56Extras(model, buildNetwork('maquette56x71'), box, solid);
+    extras.baseAndRoom.traverse(child => {
+      if (child instanceof T.Mesh && (child.name === 'TE-01' || child.name === 'UPS-01')) altRackMeshes.push(child);
+    });
+    group.add(extras.root);
     group.visible = false;
     scene.add(group);
     m56Arch = {
-      group, upperWalls: altUpper, ghostWalls: altGhost, rackForeground: altRackFg,
+      group, slab: altSlab, upperWalls: altUpper, ghostWalls: altGhost, rackForeground: altRackFg,
       techDoorPivot: altDoorPivot, techDoorMeshes: altDoorMeshes, rackMeshes: altRackMeshes,
-      rack: altRack, rackDevices: altRackLayout.rackDevices, serverPosition: srvPos,
+      rack: altRack, rackDevices: altRackLayout.rackDevices, serverPosition: srvPos, extras,
     };
     return m56Arch;
   }
@@ -556,15 +566,32 @@ export function createViewer(
       networkLabels.push({ element, point });
     };
     if (isMaquette) { applyGuide(); return; }
-    if (options.equipmentLabels) {
-      for (const item of Object.values(activeDevices)) {
-        addNetworkLabel(item.id, new T.Vector3(item.point.x + item.w / 2 + 0.09, item.point.y, item.point.z), options.equipment === item.id);
+    const finalFocusId = finalOptions?.focusStation;
+    if (finalFocusId && activeArch.extras) {
+      const conn = activeArch.extras.connections.find(c => c.id === finalFocusId);
+      if (conn) {
+        addNetworkLabel(`RJ45 · ${conn.jackId}`, new T.Vector3(conn.jackPoint.x, conn.jackPoint.y + 0.14, conn.jackPoint.z), true);
+        addNetworkLabel(`Enchufe · ${conn.powerId}`, new T.Vector3(conn.powerUpper.x, conn.powerUpper.y + 0.14, conn.powerUpper.z), true);
+        addNetworkLabel(`Caja · ${conn.boxId}`, new T.Vector3(conn.boxCenter.x, conn.boxCenter.y - 0.15, conn.boxCenter.z), false);
       }
-      addNetworkLabel(server.id, new T.Vector3(activeSrvPos.x, activeSrvPos.y + 0.13, activeSrvPos.z), options.equipment === server.id);
-      addNetworkLabel('RACK-01', new T.Vector3(activeRack.x, 0.10, maxZ(activeRack) + 0.015), options.equipment === 'RACK-01');
+    } else if (options.equipmentLabels) {
+      if (view === 'rack') {
+        for (const item of Object.values(activeDevices)) {
+          addNetworkLabel(item.id, new T.Vector3(item.point.x + item.w / 2 + 0.09, item.point.y, item.point.z), options.equipment === item.id);
+        }
+        addNetworkLabel(server.id, new T.Vector3(activeSrvPos.x, activeSrvPos.y + 0.13, activeSrvPos.z), options.equipment === server.id);
+        addNetworkLabel('RACK-01', new T.Vector3(activeRack.x, 0.10, maxZ(activeRack) + 0.015), options.equipment === 'RACK-01');
+      } else {
+        for (const item of Object.values(activeDevices)) {
+          if (activeSpec.layoutGroup === 'maquette56x71') continue;
+          addNetworkLabel(item.id, new T.Vector3(item.point.x + item.w / 2 + 0.09, item.point.y, item.point.z), options.equipment === item.id);
+        }
+        addNetworkLabel(server.id, new T.Vector3(activeSrvPos.x + 0.15, activeSrvPos.y + 0.24, activeSrvPos.z - 0.15), options.equipment === server.id);
+        addNetworkLabel('RACK-01', new T.Vector3(activeRack.x, 0.12, maxZ(activeRack) + 0.32), options.equipment === 'RACK-01');
+      }
       if (activeSpec.layoutGroup === 'maquette56x71') {
-        addNetworkLabel('TE-01', new T.Vector3(m56Panel.x, m56Panel.y + m56Panel.h + 0.18, m56Panel.z), false);
-        addNetworkLabel('UPS-01', new T.Vector3(m56Ups.x, m56Ups.h + 0.16, m56Ups.z), false);
+        addNetworkLabel('TE-01', new T.Vector3(m56Panel.x - 0.12, m56Panel.y + m56Panel.h + 0.18, m56Panel.z), options.equipment === 'TE-01');
+        addNetworkLabel('UPS-01', new T.Vector3(m56Ups.x - 0.16, m56Ups.h + 0.12, m56Ups.z + 0.22), options.equipment === 'UPS-01');
       }
     }
     const ports = portMap(network).sw;
@@ -817,18 +844,21 @@ export function createViewer(
       dimension({ x: 0, z: activeRoom.d + 0.40 }, { x: activeRoom.w, z: activeRoom.d + 0.40 }, meters(activeRoom.w));
       dimension({ x: -0.40, z: 0 }, { x: -0.40, z: activeRoom.d }, meters(activeRoom.d));
     }
-    const r = selected.rect;
-    const at = selected.at ?? r;
-    const dimLabel = isM56 ? `${fmtCm(selected.width)} (${meters(selected.width)})` : meters(selected.width);
-    if (selected.direction === 'x') {
-      dimension({ x: at.x, z: minZ(r) }, { x: at.x, z: maxZ(r) }, dimLabel, true);
-    } else {
-      dimension({ x: minX(r), z: at.z }, { x: maxX(r), z: at.z }, dimLabel, true);
+    if (!finalOptions) {
+      const r = selected.rect;
+      const at = selected.at ?? r;
+      const dimLabel = isM56 ? `${fmtCm(selected.width)} (${meters(selected.width)})` : meters(selected.width);
+      if (selected.direction === 'x') {
+        dimension({ x: at.x, z: minZ(r) }, { x: at.x, z: maxZ(r) }, dimLabel, true);
+      } else {
+        dimension({ x: minX(r), z: at.z }, { x: maxX(r), z: at.z }, dimLabel, true);
+      }
     }
     label('Recepción', new T.Vector3(model.admin.desk.x, deskTop + 0.2, model.admin.desk.z));
     label(isM56 ? 'Cuarto servicio (10.5 × 17 cm)' : 'Cuarto técnico',
-      new T.Vector3(activeArch.rack.x, activeArch.serverPosition.y + 0.26, activeArch.rack.z));
+      isM56 ? new T.Vector3(9.18, 2.25, activeSpec.technical.z + 0.15) : new T.Vector3(activeArch.rack.x, activeArch.serverPosition.y + 0.26, activeArch.rack.z));
     label('Espera', new T.Vector3(activeSpec.waiting.x, 0.72, activeSpec.waiting.z));
+    applyFinalMode();
     renderer.shadowMap.needsUpdate = true;
   }
 
@@ -928,7 +958,11 @@ export function createViewer(
     clear(guideExtras);
     displaySlab.position.y = -room.slab - floorLayers.gap - displayBase.thickness * scale / 2;
     infrastructureRoot.visible = isMaquette;
-    if (!isMaquette) { renderer.shadowMap.needsUpdate = true; return; }
+    if (!isMaquette) {
+      applyFinalMode();
+      renderer.shadowMap.needsUpdate = true;
+      return;
+    }
     const phase = guidePhase;
     const staged = phase !== null && phase !== 'finish';
     const inspectFloor = floorView !== 'closed';
@@ -1043,6 +1077,68 @@ export function createViewer(
     infrastructureOptions = options;
     onInfrastructureStation = select;
     applyGuide();
+  }
+
+  function applyFinalMode() {
+    const extras = m56Arch?.extras;
+    if (!extras || activeArch !== m56Arch) return;
+    if (!finalOptions) {
+      extras.powerGroup.visible = true;
+      extras.connectorsGroup.visible = true;
+      extras.climateGroup.visible = true;
+      for (const child of extras.connectorsGroup.children) child.visible = true;
+      for (const st of objects.children) {
+        st.visible = true;
+        for (const mesh of st.children) mesh.visible = true;
+      }
+      m56Arch.slab.material = [base, base, solid(colors.floor), base, base, base];
+      return;
+    }
+    zones.visible = false;
+    const focused = view === 'detail' ? finalOptions.focusStation : null;
+    extras.powerGroup.visible = finalOptions.electricity;
+    extras.connectorsGroup.visible = finalOptions.connectors;
+    extras.climateGroup.visible = finalOptions.climate && !focused;
+    for (const child of extras.connectorsGroup.children) {
+      child.visible = !focused || !child.userData.station || child.userData.station === focused;
+    }
+    for (const st of objects.children) {
+      st.visible = !focused || st.name === focused;
+      for (const mesh of st.children) {
+        mesh.visible = !(focused && st.name === focused && mesh.userData.materialKind === 'chair');
+      }
+    }
+    m56Arch.slab.material = finalOptions.transparentFloor
+      ? transparentFloorMat
+      : [base, base, solid(colors.floor), base, base, base];
+    if (!isTour) {
+      const showLbl = finalOptions.labels && !focused;
+      labelLayer.hidden = !showLbl;
+      (labelLayer as HTMLElement).style.display = showLbl ? '' : 'none';
+      annotations.visible = showLbl;
+    }
+  }
+
+  function setFinalOptions(options: FinalOptions | null) {
+    finalOptions = options;
+    if (!options && view === 'detail') setView('iso');
+    else {
+      applyFinalMode();
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  function focusFinalStation(stationId: string) {
+    const extras = m56Arch?.extras;
+    if (!extras) return;
+    const conn = extras.connections.find(c => c.id === stationId);
+    if (!conn) return;
+    detail = {
+      point: new T.Vector3(conn.boxCenter.x - 0.14, 0.42, conn.boxCenter.z + conn.side * 0.08),
+      offset: new T.Vector3(0.95, 0.65, conn.side * 3.4),
+      station: stationId,
+    };
+    setView('detail');
   }
 
   function setMaquette(enabled: boolean, select?: (kind: ComponentKind, id: string) => void) {
@@ -1236,7 +1332,7 @@ export function createViewer(
       onEquipment(rackHit.object.name, rackHit.object.userData.port);
       return;
     }
-    if (networkGroup.children.length) {
+    if (networkGroup.children.length || finalOptions) {
       const equipment = raycaster.intersectObjects(objects.children, true)[0];
       if (equipment && (!first || equipment.distance < first.distance)) {
         onEquipment(equipment.object.parent!.name);
@@ -1285,7 +1381,7 @@ export function createViewer(
     renderer.render(scene, activeCamera);
   });
   return {
-    showZones, showNetwork, setView, setMaquette, setConstructionPhase, showFloor, setInfrastructure, focusMaquette, focusClimate, center: () => setView(view),
+    showZones, showNetwork, setView, setMaquette, setConstructionPhase, showFloor, setInfrastructure, setFinalOptions, focusFinalStation, focusMaquette, focusClimate, center: () => setView(view),
     zoom(factor: number) { camera.zoom = T.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom); camera.updateProjectionMatrix(); },
     layers(dimensions: boolean, circulation: boolean) {
       userDimensions = dimensions;

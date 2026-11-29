@@ -26,6 +26,7 @@
             <button id="mode-technical" type="button" aria-pressed="true">Modelo técnico</button>
             <button id="mode-maquette" type="button" aria-pressed="false">Maqueta y materiales</button>
             <button id="mode-infrastructure" type="button" aria-pressed="false">Infraestructura oculta</button>
+            <button id="mode-final" type="button" aria-pressed="false">Versión final</button>
           </div>
           <div class="segmented" role="group" aria-label="Cámara">
             <button id="iso" type="button" aria-pressed="true">Isométrica</button>
@@ -94,6 +95,31 @@
         </div>
       </section>
       <aside class="inspector" aria-labelledby="inspector-title">
+        <section id="final-panel" hidden aria-labelledby="final-title">
+          <span class="eyebrow">MAQUETA REAL · 56 × 71.3 CM</span>
+          <h2 id="final-title">Versión final</h2>
+          <p class="muted">Base 56 × 71.3 cm (margen 3 cm · interior 50 × 65.3 cm) · 5 mesas de 36 × 5 × 3 cm · sillas 6 cm · 25 PCs + ADM-01 + SRV-01.</p>
+          <div class="network-actions">
+            <button id="final-focus-station" type="button">Acercar conexiones del puesto</button>
+            <button id="final-focus-rack" type="button">Ver cuarto de servicio</button>
+            <button id="final-reset" type="button">Vista completa</button>
+          </div>
+          <label for="final-station">Equipo o computadora</label>
+          <select id="final-station"></select>
+          <details open>
+            <summary>Capas visibles</summary>
+            <div class="toggles final-toggles">
+              <label><input id="final-ethernet" type="checkbox" checked /> Ethernet Cat6 (Estrella · azul)</label>
+              <label><input id="final-electricity" type="checkbox" checked /> Electricidad (TE-01 · naranja/negro)</label>
+              <label><input id="final-connectors" type="checkbox" checked /> Cajas, enchufes RJ45/Luz y cordones</label>
+              <label><input id="final-climate" type="checkbox" checked /> Aires acondicionados (HVAC + CX)</label>
+              <label><input id="final-floor-transparent" type="checkbox" /> Piso semitransparente (ver ductos)</label>
+              <label><input id="final-labels" type="checkbox" checked /> Etiquetas</label>
+            </div>
+          </details>
+          <p class="muted infrastructure-legend">Azul · Ethernet Cat6 + Jack RJ45 + latiguillo<br>Naranja / Negro · ducto eléctrico + enchufe dúplex + cables de luz<br>Gris · video, teclado y mouse al gabinete<br>Verde agua · aires HVAC y tuberías a condensadoras</p>
+          <div id="final-card" aria-live="polite"></div>
+        </section>
         <section id="infrastructure-panel" hidden aria-labelledby="infrastructure-title">
           <h2 id="infrastructure-title">Infraestructura oculta</h2>
           <p class="muted">A2 · 26 estaciones · instalaciones decorativas sin corriente.</p>

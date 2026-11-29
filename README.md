@@ -224,3 +224,13 @@ Las doce capas permiten controlar Ethernet, electricidad decorativa, ambas canal
 El camino eléctrico se obtiene sobre los segmentos ya definidos para el circuito asignado, desde TE-01 hasta la toma individual. La medida de la ficha cuenta ese camino una vez y muestra el cordón final por separado. La cantidad de hilo para fabricar todo el circuito continúa en la lista de materiales de MQ-04. Los metros Cat6 corresponden al anteproyecto académico. Las cifras en milímetros corresponden al modelo decorativo 1:25.
 
 La inspección usa ocultamiento y transparencia con las alturas canónicas. Los trazados siguen siendo esquemas de maqueta y las holguras constructivas requieren el prototipo físico.
+
+## M2 · Distribución seleccionable para maqueta real (56 × 71.3 cm)
+
+En el selector **Distribución** del modo técnico puedes elegir **«M2 · Maqueta real 56 × 71.3 cm»** sin perder las distribuciones originales (`Original`, `A`, `A2` y `B`).
+
+- **Base y local (escala 1:20, 1 cm = 0.20 m):** base física de **56.0 × 71.3 cm** con **3.0 cm** de margen perimetral para muros y condensadoras exteriores, dejando un interior libre de **50.0 × 65.3 cm**.
+- **Mobiliario y puestos:** 5 mesas continuas de **36.0 × 5.0 × 3.0 cm** (5 computadoras por mesa = 25 puestos cliente `PC-01`–`PC-25`, 7.2 cm por puesto), monitores de **5.0 × 3.0 cm**, gabinetes de ~3 cm, espacio de sillas de **6.0 cm** y recepción **`ADM-01`** al frente izquierdo.
+- **Cuarto de servicio (esquina trasera derecha):** **10.5 × 17.0 cm** exteriores, dejando un pasillo libre de **4.0 cm** (0.79 m) para dar acceso sin bloqueos a las filas 1 y 2. Aloja `RACK-01` (`PP-01`, `SW-01` de 48 puertos, `RTR-01` y `ONT-01`), servidor `SRV-01`, respaldo `UPS-01` y tablero eléctrico `TE-01`.
+- **Topología en estrella, electricidad separada y climatización:** 26 enlaces Cat6 independientes (azul) hacia `PP-01/SW-01` (más `SRV-01` en puerto 27 y `RTR-01` en puerto 28), 7 circuitos eléctricos decorativos (naranja, `CE-01` a `CE-07`) en ducto paralelo separado y 3 pares de aires acondicionados (`HVAC-01..03` / `CX-01..03`) con condensadoras montadas sobre el margen exterior de 3 cm.
+

@@ -27,7 +27,11 @@ const destination = element<HTMLSelectElement>('destination');
 const dimensions = element<HTMLInputElement>('dimensions');
 const circulation = element<HTMLInputElement>('circulation');
 const defaultLayout: LayoutId = 'compactA2';
-const network = buildNetwork();
+const network = buildNetwork('compactA2');
+const networkM56 = buildNetwork('maquette56x71');
+const activeNetwork = () => (layout.value === 'maquette56x71' ? networkM56 : network);
+const isNetworkEnabled = () => layout.value === defaultLayout || layout.value === 'maquette56x71';
+let lastLayout: LayoutId = defaultLayout;
 const networkLink = element<HTMLSelectElement>('network-link');
 const allButton = element<HTMLButtonElement>('network-all');
 const equipment = element<HTMLSelectElement>('equipment');
@@ -106,7 +110,7 @@ function onInspectTarget(target: string | null) {
 function openTourModal(id: string) {
   if (!id) return;
   selectEquipment(id);
-  const ficha = equipmentFicha(network, id);
+  const ficha = equipmentFicha(activeNetwork(), id);
   if (!ficha) return;
   viewer?.unlockPointer();
   tourModalTitle.textContent = `${id} · ${ficha.name}`;
@@ -416,51 +420,84 @@ modes[1].addEventListener('click', () => setMode('maquette'));
 modes[2].addEventListener('click', () => setMode('infrastructure'));
 materialItem.addEventListener('change', showMaterial);
 showMaterialsInventory();
+function updateHeaderStats(layoutId: LayoutId) {
+  const stats = document.querySelector('.header-stats');
+  if (!stats) return;
+  const spans = stats.querySelectorAll('span');
+  if (spans.length < 3) return;
+  if (layoutId === 'maquette56x71') {
+    spans[0].innerHTML = '<strong>56 × 71.3 cm</strong> Base';
+    spans[1].innerHTML = '<strong>25 + 1</strong> PCs';
+    spans[2].innerHTML = '<strong>Estrella</strong> 48p';
+  } else {
+    spans[0].innerHTML = '<strong>10 × 10 m</strong> Local';
+    spans[1].innerHTML = '<strong>25</strong> Clientes';
+    spans[2].innerHTML = '<strong>1:25</strong> Maqueta';
+  }
+}
+
 function updateModel() {
-  model = createModel(layout.value as LayoutId, chair.value as ChairState);
+  const currentLayout = layout.value as LayoutId;
+  if (currentLayout === 'maquette56x71' && lastLayout !== 'maquette56x71') {
+    showAll = true;
+    networkLink.value = '';
+    networkLayers[0].checked = true;
+    networkLayers[1].checked = true;
+    equipmentLabels.checked = true;
+  }
+  lastLayout = currentLayout;
+  updateHeaderStats(currentLayout);
+  model = createModel(currentLayout, chair.value as ChairState);
   inspection = inspect(model);
-  const activePassage = passage.value || 'center-aisle';
+  const defaultPassage = currentLayout === 'maquette56x71' ? 'right-aisle' : 'center-aisle';
+  const activePassage = passage.value || defaultPassage;
   const activeTarget = destination.value || inspection.mainRoute.id;
   selectOptions(passage, inspection.passages.map(p => [p.id, p.label]));
   selectOptions(destination, [inspection.mainRoute, ...inspection.targets].map(t => [
     t.id, `${t.id} · ${meters(t.width)}${t.width + 1e-8 < study.width ? ' (paso estrecho)' : ''}`,
   ]));
-  passage.value = inspection.passages.some(p => p.id === activePassage) ? activePassage : 'P1';
+  passage.value = inspection.passages.some(p => p.id === activePassage)
+    ? activePassage
+    : inspection.passages.some(p => p.id === defaultPassage) ? defaultPassage : 'P1';
   destination.value = activeTarget;
   element('layout-note').textContent = model.layout.note;
   element('chair-note').textContent = `La envolvente sobresale ${meters(model.layout.projection[model.chairState])} desde la mesa. ` +
     'Al separar la silla para entrar o levantarse, ocupa más pasillo.';
   showInspection();
-  showNetwork();
+  showEquipment();
 }
 
 function showNetwork() {
-  const enabled = layout.value === defaultLayout;
+  const net = activeNetwork();
+  const enabled = isNetworkEnabled();
   const [ducts, cables, outlets] = networkLayers.map(input => input.checked);
-  const link = network.links.find(item => item.id === networkLink.value);
+  const link = net.links.find(item => item.id === networkLink.value);
   element<HTMLFieldSetElement>('network-controls').disabled = !enabled;
-  element('network-note').textContent = enabled
-    ? 'Azul grisáceo: proyección de canalización bajo piso. Azul: Cat6. Las subidas se muestran en cada mueble.'
-    : 'Los recorridos se calcularon para A2. Selecciona A2 para inspeccionarlos.';
+  element('network-note').textContent = !enabled
+    ? 'Los recorridos se calcularon para A2 y M2 (56 × 71.3 cm). Selecciona una de ellas para inspeccionarlos.'
+    : layout.value === 'maquette56x71'
+      ? 'Topología en estrella (26 enlaces Cat6 azul a PP-01/SW-01 de 48p) separada del cableado eléctrico naranja (TE-01 · CE-01 a CE-07) y 3 equipos HVAC.'
+      : 'Azul grisáceo: proyección de canalización bajo piso. Azul: Cat6. Las subidas se muestran en cada mueble.';
   allButton.setAttribute('aria-pressed', String(showAll));
   element('network-reading').textContent = !enabled ? '' : link
     ? `${link.id} · ${meters(link.total)} estimados`
-    : showAll ? '26 enlaces · tramos compartidos agrupados' : '';
+    : showAll ? '26 enlaces · topología en estrella (tramos agrupados)' : '';
   element('network-detail').textContent = enabled && link
     ? `${link.panelPort} → ${link.outlet} → ${link.equipment}. ${meters(link.horizontal)} horizontales + ${meters(link.vertical)} verticales + ${meters(link.reserve)} de reserva.`
     : '';
-  viewer?.showNetwork(network, { enabled, ducts: isMaquette || ducts, cables: isMaquette || cables,
+  viewer?.showNetwork(net, { enabled, ducts: isMaquette || ducts, cables: isMaquette || cables,
     outlets: !isMaquette && outlets, showAll: isMaquette || showAll, selected: isMaquette ? undefined : link?.id,
     logical: !isMaquette && logical.checked, equipmentLabels: !isMaquette && equipmentLabels.checked,
     equipment: equipment.value, ports: !isMaquette && highlightPorts.checked
-      ? activePort ?? equipmentFicha(network, equipment.value)?.ports ?? {} : {} });
+      ? activePort ?? equipmentFicha(net, equipment.value)?.ports ?? {} : {} });
 }
 
 function selectEquipment(id: string, port?: number) {
+  const net = activeNetwork();
   equipment.value = id;
   activePort = port ? portPair(id, port) : undefined;
-  const link = network.links.find(item => item.equipment === id);
-  if (link && layout.value === defaultLayout) {
+  const link = net.links.find(item => item.equipment === id);
+  if (link && isNetworkEnabled()) {
     networkLink.value = link.id;
     showAll = false;
     networkLayers[1].checked = true;
@@ -470,11 +507,12 @@ function selectEquipment(id: string, port?: number) {
 }
 
 function portPair(id: string, number: number): PortPair {
-  if (number <= network.links.length) return { panel: number, switch: number };
+  if (number <= activeNetwork().links.length) return { panel: number, switch: number };
   return id === 'PP-01' ? { panel: number } : { switch: number };
 }
 
 function showEquipment() {
+  const net = activeNetwork();
   const id = equipment.value;
   const card = element('equipment-card');
   const grid = element('port-grid');
@@ -484,10 +522,10 @@ function showEquipment() {
   legend.hidden = !logical.checked;
   legend.replaceChildren();
   if (logical.checked) {
-    for (const [id, vlan] of Object.entries(vlans)) {
+    for (const [vlanId, vlan] of Object.entries(vlans)) {
       const item = document.createElement('p');
       item.style.setProperty('--vlan-color', `#${vlan.color.toString(16).padStart(6, '0')}`);
-      item.textContent = `VLAN ${id} · ${vlan.name} · ${vlan.subnet} · GW ${vlan.gateway}`;
+      item.textContent = `VLAN ${vlanId} · ${vlan.name} · ${vlan.subnet} · GW ${vlan.gateway}`;
       legend.append(item);
     }
     const trunk = document.createElement('p');
@@ -495,7 +533,7 @@ function showEquipment() {
     trunk.textContent = 'Verde · troncal 802.1Q. Ámbar en las líneas · latiguillos físicos.';
     legend.append(trunk);
   }
-  const ficha = equipmentFicha(network, id);
+  const ficha = equipmentFicha(net, id);
   if (ficha) {
     const title = document.createElement('h4');
     title.textContent = `${id} · ${ficha.name}`;
@@ -511,7 +549,7 @@ function showEquipment() {
   }
   if (id === 'PP-01' || id === 'SW-01') {
     const patchPanel = id === 'PP-01';
-    const { panel, sw } = portMap(network);
+    const { panel, sw } = portMap(net);
     const current = patchPanel ? activePort?.panel : activePort?.switch;
     const buttons = document.createElement('div');
     buttons.className = 'port-grid';
@@ -566,7 +604,7 @@ for (const input of networkLayers) input.addEventListener('change', showNetwork)
 networkLink.addEventListener('change', () => {
   showAll = false;
   if (networkLink.value) networkLayers[1].checked = true;
-  equipment.value = network.links.find(link => link.id === networkLink.value)?.equipment ?? '';
+  equipment.value = activeNetwork().links.find(link => link.id === networkLink.value)?.equipment ?? '';
   activePort = undefined;
   showEquipment();
 });
@@ -615,8 +653,11 @@ function showInspection() {
   const clients = inspection.targets.filter(t => t.id.startsWith('PC-') && t.index >= 0).length;
   const collisions = inspection.swings.flatMap(swing => swing.hits.map(hit => `${swing.id} / ${hit}`));
   const widthFor = (id: string) => meters(inspection.targets.find(t => t.id === id)!.width);
+  const deskGap = model.layoutId === 'maquette56x71'
+    ? 'Mesa continua 36 cm (5 PCs)'
+    : meters(minX(model.stations[1].desk) - maxX(model.stations[0].desk));
   element('checks').replaceChildren(
-    check('Entre mesas contiguas', meters(minX(model.stations[1].desk) - maxX(model.stations[0].desk))),
+    check('Entre mesas contiguas', deskGap),
     check('Puestos con ruta', `${clients} / ${model.stations.length}`),
     check('Mínimo entre rutas a puestos', meters(Math.min(...inspection.targets.slice(0, model.stations.length).map(t => t.width)))),
     check('Recepción / cuarto técnico', `${widthFor('ADM-01')} / ${widthFor('Cuarto técnico')}`),

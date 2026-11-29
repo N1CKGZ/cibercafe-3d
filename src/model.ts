@@ -1,7 +1,7 @@
 export type Point = { x: number; z: number };
 export type Rect = Point & { w: number; d: number };
 export type ChairState = 'tucked' | 'occupied' | 'extended';
-export type LayoutId = 'original' | 'compact' | 'compactA2' | 'spread';
+export type LayoutId = 'original' | 'compact' | 'compactA2' | 'spread' | 'maquette56x71';
 
 export const room = { w: 10, d: 10, wall: 0.14, height: 2.6, slab: 0.12 };
 export const technical = { x: 8, z: 3, rack: { x: 9.35, z: 1.7, w: 0.6, d: 0.6 }, serviceDepth: 0.75 };
@@ -36,6 +36,14 @@ export const layouts = {
     rows: [0.58, 2.44, 4.30, 6.16, 8.02], deskDepth: 0.60,
     projection: { tucked: 0.32, occupied: 0.60, extended: 0.75 },
     counter: { x: 1.2, z: 9.56, w: 1.75, d: 0.60 }, adminX: 0.8,
+  },
+  maquette56x71: {
+    label: 'M2 · Maqueta real 56 × 71.3 cm',
+    note: 'Base 56 × 71.3 cm (margen 3 cm, interior 50 × 65.3 cm), 5 mesas continuas de 36 × 5 × 3 cm, sillas 6 cm, cuarto de servicio 10.5 × 17 cm con paso libre a todas las filas y red en estrella.',
+    rows: [0.80, 3.00, 5.20, 7.40, 9.60], deskDepth: 1.00,
+    projection: { tucked: 0.30, occupied: 0.55, extended: 0.60 },
+    columns: [0.88, 2.32, 3.76, 5.20, 6.64],
+    counter: { x: 1.60, z: 12.55, w: 2.60, d: 1.00 }, adminX: 1.60,
   },
 } satisfies Record<LayoutId, {
   label: string; note: string; rows: number[]; deskDepth: number;
@@ -73,28 +81,114 @@ export const leaves: Leaf[] = [
     width: techDoor.end - techDoor.start, direction: 1, height: techDoor.high },
 ];
 
-export function wallRect(wall: Wall, start: number, end: number): Rect {
+// Escala 1:20 (1 cm de maqueta = 0.20 m en escena) para la maqueta física 56 × 71.3 cm.
+// Base 56.0 × 71.3 cm (11.20 × 14.26 m) · margen 3.0 cm por lado · interior libre 50.0 × 65.3 cm (10.00 × 13.06 m).
+// Cuarto de servicio en esquina trasera derecha (10.5 × 17 cm exteriores) dejando paso libre de 4 cm (0.79 m) hacia las filas 1 y 2.
+const m56Room = { w: 10.28, d: 13.34, wall: 0.14, height: 2.6, slab: 0.12 };
+const m56Technical = { x: 8.22, z: 3.40, rack: { x: 9.55, z: 1.05, w: 0.70, d: 0.70 }, serviceDepth: 0.75 };
+const m56Waiting: Rect = { x: 8.95, z: 12.68, w: 2.00, d: 0.65 };
+const m56Entrance: Opening = { id: 'Entrada principal', kind: 'door', start: 4.40, end: 6.60, low: 0, high: 2.15 };
+const m56TechDoor: Opening = { id: 'Puerta técnica', kind: 'door', start: 8.45, end: 9.35, low: 0, high: 2.1 };
+const m56Walls: Wall[] = [
+  { id: 'Posterior', axis: 'x', fixed: m56Room.wall / 2, start: 0, end: m56Room.w,
+    openings: [windowAt('V1', 1.60, 3.00), windowAt('V2', 4.60, 6.00)] },
+  { id: 'Frente', axis: 'x', fixed: m56Room.d - m56Room.wall / 2, start: 0, end: m56Room.w,
+    openings: [windowAt('V3', 1.40, 3.40), m56Entrance, windowAt('V4', 7.80, 9.40)] },
+  { id: 'Izquierdo', axis: 'z', fixed: m56Room.wall / 2, start: m56Room.wall, end: m56Room.d - m56Room.wall,
+    openings: [windowAt('V5', 1.40, 2.70), windowAt('V6', 5.40, 6.70), windowAt('V7', 9.60, 10.90)] },
+  { id: 'Derecho', axis: 'z', fixed: m56Room.w - m56Room.wall / 2, start: m56Room.wall, end: m56Room.d - m56Room.wall,
+    openings: [windowAt('V8', 5.40, 6.70), windowAt('V9', 9.40, 10.70)] },
+  { id: 'Cuarto lateral', axis: 'z', fixed: m56Technical.x, start: m56Room.wall, end: m56Technical.z, openings: [] },
+  { id: 'Cuarto frontal', axis: 'x', fixed: m56Technical.z, start: m56Technical.x - m56Room.wall / 2,
+    end: m56Room.w - m56Room.wall, openings: [m56TechDoor] },
+];
+const m56Leaves: Leaf[] = [
+  { id: 'Entrada · hoja izquierda', door: m56Entrance.id, hinge: { x: m56Entrance.start, z: m56Walls[1].fixed },
+    width: (m56Entrance.end - m56Entrance.start) / 2, direction: 1, height: m56Entrance.high },
+  { id: 'Entrada · hoja derecha', door: m56Entrance.id, hinge: { x: m56Entrance.end, z: m56Walls[1].fixed },
+    width: (m56Entrance.end - m56Entrance.start) / 2, direction: -1, height: m56Entrance.high },
+  { id: 'Puerta técnica', door: m56TechDoor.id, hinge: { x: m56TechDoor.start, z: m56Technical.z },
+    width: m56TechDoor.end - m56TechDoor.start, direction: 1, height: m56TechDoor.high },
+];
+
+export type SceneSpec = {
+  layoutGroup: 'classic' | 'maquette56x71';
+  scale: number;
+  room: typeof room;
+  base: { w: number; d: number; thickness: number; margin: number };
+  technical: typeof technical;
+  waiting: Rect;
+  entrance: Opening;
+  techDoor: Opening;
+  walls: Wall[];
+  leaves: Leaf[];
+  furniture: { deskWidth: number; deskHeight: number; chairWidth: number; continuousRow: boolean };
+  hardware?: {
+    monitorW: number; monitorH: number; screenH: number;
+    towerW: number; towerH: number; towerD: number;
+  };
+};
+
+export const classicSceneSpec: SceneSpec = {
+  layoutGroup: 'classic',
+  scale: 25,
+  room,
+  base: { w: 12.5, d: 12.5, thickness: 0.125, margin: 1.25 },
+  technical,
+  waiting,
+  entrance,
+  techDoor,
+  walls,
+  leaves,
+  furniture: { ...furniture, continuousRow: false },
+};
+
+export const maquette56SceneSpec: SceneSpec = {
+  layoutGroup: 'maquette56x71',
+  scale: 20,
+  room: m56Room,
+  base: { w: 11.20, d: 14.26, thickness: 0.10, margin: 0.60 },
+  technical: m56Technical,
+  waiting: m56Waiting,
+  entrance: m56Entrance,
+  techDoor: m56TechDoor,
+  walls: m56Walls,
+  leaves: m56Leaves,
+  // 5 mesas continuas de 36 × 5 × 3 cm (7.20 × 1.00 × 0.60 m → 1.44 m por puesto).
+  // Monitores de 5 × 3 cm (1.00 × 0.60 m) y gabinetes ~3 cm (0.60 m).
+  furniture: { deskWidth: 1.44, deskHeight: 0.60, chairWidth: 0.64, continuousRow: true },
+  hardware: {
+    monitorW: 1.00, monitorH: 0.60, screenH: 0.48,
+    towerW: 0.34, towerH: 0.50, towerD: 0.56,
+  },
+};
+
+export function sceneSpecFor(layoutId: LayoutId): SceneSpec {
+  return layoutId === 'maquette56x71' ? maquette56SceneSpec : classicSceneSpec;
+}
+
+export function wallRect(wall: Wall, start: number, end: number, wallThickness = room.wall): Rect {
   const middle = (start + end) / 2;
   const length = end - start;
   return wall.axis === 'x'
-    ? { x: middle, z: wall.fixed, w: length, d: room.wall }
-    : { x: wall.fixed, z: middle, w: room.wall, d: length };
+    ? { x: middle, z: wall.fixed, w: length, d: wallThickness }
+    : { x: wall.fixed, z: middle, w: wallThickness, d: length };
 }
 
-export function wallParts(wall: Wall) {
+export function wallParts(wall: Wall, wallRoom = room) {
   const parts: { rect: Rect; bottom: number; top: number; glass?: boolean }[] = [];
   let cursor = wall.start;
   for (const opening of wall.openings) {
-    parts.push({ rect: wallRect(wall, cursor, opening.start), bottom: 0, top: room.height });
-    parts.push({ rect: wallRect(wall, opening.start, opening.end), bottom: opening.high, top: room.height });
+    parts.push({ rect: wallRect(wall, cursor, opening.start, wallRoom.wall), bottom: 0, top: wallRoom.height });
+    parts.push({ rect: wallRect(wall, opening.start, opening.end, wallRoom.wall), bottom: opening.high, top: wallRoom.height });
     if (opening.kind === 'window') {
-      const rect = wallRect(wall, opening.start, opening.end);
+      const rect = wallRect(wall, opening.start, opening.end, wallRoom.wall);
       parts.push({ rect, bottom: 0, top: opening.low });
       parts.push({ rect, bottom: opening.low, top: opening.high, glass: true });
     }
     cursor = opening.end;
   }
-  parts.push({ rect: wallRect(wall, cursor, wall.end), bottom: 0, top: room.height });
+  parts.push({ rect: wallRect(wall, cursor, wall.end, wallRoom.wall), bottom: 0, top: wallRoom.height });
   return parts;
 }
 
@@ -105,19 +199,20 @@ export function leafTip(leaf: Leaf, angle: number): Point {
 
 export function createModel(layoutId: LayoutId, chairState: ChairState) {
   const layout = layouts[layoutId];
+  const spec = sceneSpecFor(layoutId);
   const depth = layout.projection[chairState];
   const rowColumns = 'columns' in layout ? layout.columns : columns;
   const stations = layout.rows.flatMap((z, row) => rowColumns.map((x, column) => ({
     id: `PC-${String(row * columns.length + column + 1).padStart(2, '0')}`,
     row, column, orientation: 0,
-    desk: { x, z, w: furniture.deskWidth, d: layout.deskDepth },
-    chair: { x, z: z + (layout.deskDepth + depth) / 2, w: furniture.chairWidth, d: depth },
+    desk: { x, z, w: spec.furniture.deskWidth, d: layout.deskDepth },
+    chair: { x, z: z + (layout.deskDepth + depth) / 2, w: spec.furniture.chairWidth, d: depth },
   })));
   const admin = {
     id: 'ADM-01', orientation: Math.PI, desk: layout.counter,
-    chair: { x: layout.adminX, z: layout.counter.z - (layout.counter.d + depth) / 2, w: furniture.chairWidth, d: depth },
+    chair: { x: layout.adminX, z: layout.counter.z - (layout.counter.d + depth) / 2, w: spec.furniture.chairWidth, d: depth },
   };
-  return { layoutId, layout, chairState, stations, admin };
+  return { layoutId, layout, chairState, stations, admin, spec };
 }
 
 export type Model = ReturnType<typeof createModel>;

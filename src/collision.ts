@@ -1,10 +1,11 @@
-import { entrance, leaves, leafThickness, leafTip, room, techDoor, technical, waiting, wallParts, walls } from './model.ts';
-import type { Model, Point, Rect } from './model.ts';
+import { classicSceneSpec, leafThickness, leafTip, wallParts } from './model.ts';
+import type { Model, Point, Rect, SceneSpec } from './model.ts';
 import { maxX, maxZ, minX, minZ } from './geometry.ts';
 
 export type Obstacle = Rect & { id: string };
 
 export function createObstacles(model: Model, techDoorOpen = true): Obstacle[] {
+  const { room: r, technical: t, waiting: w, entrance: ent, techDoor: td, walls: specWalls, leaves: specLeaves } = model.spec;
   const list: Obstacle[] = [];
 
   // 1. Client stations: desks and chairs
@@ -18,23 +19,23 @@ export function createObstacles(model: Model, techDoorOpen = true): Obstacle[] {
   list.push({ id: 'reception-chair', ...model.admin.chair });
 
   // 3. Waiting furniture
-  list.push({ id: 'waiting', ...waiting });
+  list.push({ id: 'waiting', ...w });
 
   // 4. Technical room equipment (rack)
-  list.push({ id: 'rack', ...technical.rack });
+  list.push({ id: 'rack', ...t.rack });
 
   // 5. Solid walls (ground level parts)
-  for (const w of walls) {
-    for (const p of wallParts(w)) {
+  for (const wall of specWalls) {
+    for (const p of wallParts(wall, r)) {
       if (p.bottom === 0) {
-        list.push({ id: `wall-${w.id}`, ...p.rect });
+        list.push({ id: `wall-${wall.id}`, ...p.rect });
       }
     }
   }
 
   // 6. Door leaves
-  for (const leaf of leaves) {
-    if (leaf.door === entrance.id) {
+  for (const leaf of specLeaves) {
+    if (leaf.door === ent.id) {
       // Main entrance leaves modeled open at 90 deg
       const tip = leafTip(leaf, Math.PI / 2);
       list.push({
@@ -44,7 +45,7 @@ export function createObstacles(model: Model, techDoorOpen = true): Obstacle[] {
         w: leafThickness,
         d: leaf.width,
       });
-    } else if (leaf.door === techDoor.id) {
+    } else if (leaf.door === td.id) {
       if (techDoorOpen) {
         // Technical door open at 90 deg
         const tip = leafTip(leaf, Math.PI / 2);
@@ -56,12 +57,12 @@ export function createObstacles(model: Model, techDoorOpen = true): Obstacle[] {
           d: leaf.width,
         });
       } else {
-        // Technical door closed: spans across doorway from techDoor.start to techDoor.end at z = technical.z
+        // Technical door closed: spans across doorway from td.start to td.end at z = t.z
         list.push({
           id: leaf.id,
-          x: (techDoor.start + techDoor.end) / 2,
-          z: technical.z,
-          w: techDoor.end - techDoor.start,
+          x: (td.start + td.end) / 2,
+          z: t.z,
+          w: td.end - td.start,
           d: leafThickness,
         });
       }
@@ -71,12 +72,12 @@ export function createObstacles(model: Model, techDoorOpen = true): Obstacle[] {
   return list;
 }
 
-export function checkCollision(px: number, pz: number, radius = 0.22, obstacles: Obstacle[]): boolean {
+export function checkCollision(px: number, pz: number, radius = 0.22, obstacles: Obstacle[], spec: SceneSpec = classicSceneSpec): boolean {
+  const { room: r, entrance: ent } = spec;
   // Outdoor boundary / apron check in front of entrance
-  // Front wall is at z = room.d - room.wall / 2 = 9.93. Entrance opening is from 4.35 to 6.05.
-  if (pz > room.d - room.wall / 2) {
+  if (pz > r.d - r.wall / 2) {
     // Visitor is outside in front of entrance: must stay on entry apron
-    if (px < entrance.start + radius || px > entrance.end - radius || pz > 11.2) {
+    if (px < ent.start + radius || px > ent.end - radius || pz > r.d + 1.2) {
       return true;
     }
   }
@@ -95,7 +96,7 @@ export function checkCollision(px: number, pz: number, radius = 0.22, obstacles:
   return false;
 }
 
-export function stepMovement(current: Point, delta: Point, radius: number, obstacles: Obstacle[]): Point {
+export function stepMovement(current: Point, delta: Point, radius: number, obstacles: Obstacle[], spec: SceneSpec = classicSceneSpec): Point {
   const dist = Math.hypot(delta.x, delta.z);
   if (dist < 1e-8) return { x: current.x, z: current.z };
 
@@ -110,10 +111,10 @@ export function stepMovement(current: Point, delta: Point, radius: number, obsta
 
   for (let i = 0; i < steps; i++) {
     // Axis-independent resolution allows effortless sliding along walls and desks
-    if (!checkCollision(x + subX, z, radius, obstacles)) {
+    if (!checkCollision(x + subX, z, radius, obstacles, spec)) {
       x += subX;
     }
-    if (!checkCollision(x, z + subZ, radius, obstacles)) {
+    if (!checkCollision(x, z + subZ, radius, obstacles, spec)) {
       z += subZ;
     }
   }
@@ -121,15 +122,27 @@ export function stepMovement(current: Point, delta: Point, radius: number, obsta
   return { x, z };
 }
 
-export function isNearTechDoor(position: Point, threshold = 2.0): boolean {
-  const doorCenterX = (techDoor.start + techDoor.end) / 2;
-  const doorCenterZ = technical.z;
+export function isNearTechDoor(position: Point, threshold = 2.0, spec: SceneSpec = classicSceneSpec): boolean {
+  const { techDoor: td, technical: t } = spec;
+  const doorCenterX = (td.start + td.end) / 2;
+  const doorCenterZ = t.z;
   return Math.hypot(position.x - doorCenterX, position.z - doorCenterZ) <= threshold;
 }
 
-export function getZoneName(px: number, pz: number): string {
-  if (pz > room.d - room.wall / 2) return 'Entrada principal';
-  if (px >= technical.x - 0.05 && pz <= technical.z + 0.05) {
+export function getZoneName(px: number, pz: number, spec: SceneSpec = classicSceneSpec): string {
+  const { room: r, technical: t } = spec;
+  if (pz > r.d - r.wall / 2) return 'Entrada principal';
+  if (spec.layoutGroup === 'maquette56x71') {
+    if (px >= t.x - 0.05 && pz <= t.z + 0.05) {
+      if (px >= 8.7 && pz <= 2.0) return 'Cuarto de servicio · RACK-01, SRV-01 y TE-01';
+      return 'Cuarto de servicio';
+    }
+    if (px <= 3.3 && pz >= 11.2) return 'Recepción · ADM-01';
+    if (px >= 7.5 && pz >= 11.4) return 'Área de espera';
+    if (px >= 7.4) return 'Pasillo principal derecho';
+    return 'Estaciones cliente (5 mesas × 5 PCs)';
+  }
+  if (px >= t.x - 0.05 && pz <= t.z + 0.05) {
     if (px >= 8.8 && pz <= 2.2) return 'Cuarto técnico · RACK-01 y Servidor Mac mini';
     return 'Cuarto técnico';
   }

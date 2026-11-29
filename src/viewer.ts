@@ -10,16 +10,17 @@ import { floorRegister } from './construction.ts';
 import type { PhaseId } from './construction.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import { createModel, entrance, furniture, leafThickness, leaves, leafTip, rackHeight, room, server, study, techDoor, technical, waiting, wallParts, walls } from './model.ts';
-import type { Model, Point, Rect } from './model.ts';
-import { maxX, maxZ, meters, minX, minZ, service } from './geometry.ts';
+import { classicSceneSpec, createModel, entrance, furniture, leafThickness, leaves, leafTip, rackHeight, room, server, study, techDoor, technical, waiting, wallParts, walls } from './model.ts';
+import type { Model, Point, Rect, SceneSpec } from './model.ts';
+import { maxX, maxZ, meters, minX, minZ, serviceRectFor } from './geometry.ts';
 import type { Passage } from './geometry.ts';
-import { buildNetwork, devicePorts, rackDevices, sectionSize, serverPosition } from './network.ts';
+import { buildNetwork, devicePorts, rackDevices, rackLayoutFor, sectionSize, serverPosition } from './network.ts';
 import type { Network, NetworkPoint } from './network.ts';
 import { portMap, trunkColor, vlans } from './network-design.ts';
 import type { PortPair } from './network-design.ts';
 import { createObstacles, getZoneName, isNearTechDoor, stepMovement } from './collision.ts';
 import type { Obstacle } from './collision.ts';
+import { buildMaquette56Extras, m56Panel, m56Ups } from './maquette56-extras.ts';
 
 type CameraView = 'iso' | 'top' | 'rack' | 'bottom' | 'detail';
 type FloorView = 'closed' | 'hidden' | 'bottom';
@@ -136,6 +137,7 @@ export function createViewer(
   let currentLookTarget: string | null = null;
   let techDoorOpen = true;
   let currentModel: Model | undefined;
+  let activeSpec: SceneSpec = classicSceneSpec;
   let activeObstacles: Obstacle[] = [];
   let userDimensions = true;
   let userCirculation = true;
@@ -165,7 +167,7 @@ export function createViewer(
         moveKeys.shift = true;
         break;
       case 'KeyE':
-        if (isNearTechDoor({ x: fpCamera.position.x, z: fpCamera.position.z }, 2.5)) {
+        if (isNearTechDoor({ x: fpCamera.position.x, z: fpCamera.position.z }, 2.5, activeSpec)) {
           toggleTechDoor();
         }
         break;
@@ -339,6 +341,7 @@ export function createViewer(
   function setTechDoor(open: boolean) {
     techDoorOpen = open;
     techDoorPivot.rotation.y = open ? Math.PI / 2 : 0;
+    if (m56Arch) m56Arch.techDoorPivot.rotation.y = open ? Math.PI / 2 : 0;
     if (currentModel) {
       activeObstacles = createObstacles(currentModel, techDoorOpen);
     }
@@ -378,6 +381,121 @@ export function createViewer(
   mac.name = server.id;
   tag(mac, 'server', server.id);
   rackMeshes.push(mac);
+
+  type ArchSet = {
+    group: T.Group;
+    upperWalls: T.Mesh[];
+    ghostWalls: T.Mesh[];
+    rackForeground: T.Mesh[];
+    techDoorPivot: T.Group;
+    techDoorMeshes: T.Mesh[];
+    rackMeshes: T.Mesh[];
+    rack: Rect;
+    rackDevices: typeof rackDevices;
+    serverPosition: NetworkPoint;
+  };
+  const classicArch: ArchSet = {
+    group: architecture, upperWalls, ghostWalls, rackForeground,
+    techDoorPivot, techDoorMeshes, rackMeshes, rack, rackDevices, serverPosition,
+  };
+  let m56Arch: ArchSet | undefined;
+  let activeArch: ArchSet = classicArch;
+
+  function ensureM56Arch(model: Model): ArchSet {
+    if (m56Arch) return m56Arch;
+    const spec = model.spec;
+    const r = spec.room;
+    const group = new T.Group();
+    const altUpper: T.Mesh[] = [];
+    const altGhost: T.Mesh[] = [];
+    const altRackFg: T.Mesh[] = [];
+    const altDoorMeshes: T.Mesh[] = [];
+    const altRackMeshes: T.Mesh[] = [];
+
+    const altSlab = new T.Mesh(unitBox, [base, base, solid(colors.floor), base, base, base]);
+    altSlab.position.set(r.w / 2, -r.slab / 2, r.d / 2);
+    altSlab.scale.set(r.w, r.slab, r.d);
+    altSlab.castShadow = altSlab.receiveShadow = true;
+    group.add(altSlab);
+
+    const altGrid = new T.GridHelper(32, 32, 0xa9bbca, 0xbfcddb);
+    altGrid.position.set(r.w / 2, -r.slab - spec.base.thickness - 0.005, r.d / 2);
+    group.add(altGrid);
+
+    for (const wall of spec.walls) {
+      for (const part of wallParts(wall, r)) {
+        const near = ['Frente', 'Derecho', 'Cuarto lateral', 'Cuarto frontal'].includes(wall.id);
+        const rect = part.glass ? { ...part.rect, [wall.axis === 'x' ? 'd' : 'w']: 0.035 } : part.rect;
+        const mesh = box(group, rect, part.bottom, part.top - part.bottom, colors.wall, part.glass ? glass : undefined);
+        if (near && !part.glass) altGhost.push(mesh);
+        mesh.userData.wallId = wall.id;
+        if (part.bottom > 0) altUpper.push(mesh);
+        if (wall.id === 'Cuarto frontal') altRackFg.push(mesh);
+      }
+    }
+
+    const altDoorPivot = new T.Group();
+    altDoorPivot.position.set(spec.techDoor.start, 0, spec.technical.z);
+    group.add(altDoorPivot);
+    for (const leaf of spec.leaves) {
+      const material = leaf.door === spec.entrance.id ? glass : ghost;
+      if (leaf.door === spec.techDoor.id) {
+        const localRect: Rect = { x: leaf.width / 2, z: 0, w: leaf.width, d: leafThickness };
+        const pane = box(altDoorPivot, localRect, 0, leaf.height, colors.door, material);
+        const rail = box(altDoorPivot, localRect, 0, 0.045, colors.door);
+        altRackFg.push(pane, rail);
+        altDoorMeshes.push(pane, rail);
+        pane.userData.isTechDoor = true;
+        rail.userData.isTechDoor = true;
+      } else {
+        const tip = leafTip(leaf, Math.PI / 2);
+        const rect = { x: leaf.hinge.x, z: (tip.z + leaf.hinge.z) / 2, w: leafThickness, d: leaf.width };
+        box(group, rect, 0, leaf.height, colors.door, material);
+        box(group, rect, 0, 0.045, colors.door);
+      }
+    }
+    altDoorPivot.rotation.y = techDoorOpen ? Math.PI / 2 : 0;
+
+    box(group, spec.waiting, 0.13, 0.34, colors.seat);
+    box(group, { ...spec.waiting, z: maxZ(spec.waiting) - 0.07, d: 0.14 }, 0.44, 0.40, colors.seat);
+
+    const altRack = spec.technical.rack;
+    const altRackLayout = rackLayoutFor(altRack);
+    const rackMesh = box(group, altRack, 0, rackHeight, colors.pc);
+    rackMesh.name = 'RACK-01';
+    altRackMeshes.push(rackMesh);
+    for (const [key, device] of Object.entries(altRackLayout.rackDevices)) {
+      const { x, y, z } = device.point;
+      const color = { panel: 0x59687b, switch: 0x2c5261, router: 0x4b4c69, ont: 0xadb9c4 }[key]!;
+      const face = box(group, { x, z, w: device.w, d: 0.015 }, y - device.h / 2, device.h, color);
+      face.name = device.id;
+      altRackMeshes.push(face);
+      for (const [index, port] of devicePorts(device).entries()) {
+        const jack = box(group, { ...port, w: 0.011, d: 0.002 }, port.y - 0.004, 0.008, 0x102234);
+        jack.name = device.id;
+        jack.userData.port = index + 1;
+        altRackMeshes.push(jack);
+      }
+    }
+    const srvPos = altRackLayout.serverPosition;
+    box(group, { ...srvPos, w: 0.34, d: 0.28 }, srvPos.y - 0.025, 0.025, 0x64738a);
+    const altWallX = r.w - r.wall;
+    box(group, { x: (altWallX + srvPos.x) / 2, z: srvPos.z, w: altWallX - srvPos.x, d: 0.08 },
+      srvPos.y - 0.065, 0.04, 0x64738a);
+    const srvMesh = box(group, { ...srvPos, w: 0.24, d: 0.24 }, srvPos.y, 0.12, 0xc9d3dc);
+    srvMesh.name = server.id;
+    altRackMeshes.push(srvMesh);
+
+    group.add(buildMaquette56Extras(model, box, solid));
+    group.visible = false;
+    scene.add(group);
+    m56Arch = {
+      group, upperWalls: altUpper, ghostWalls: altGhost, rackForeground: altRackFg,
+      techDoorPivot: altDoorPivot, techDoorMeshes: altDoorMeshes, rackMeshes: altRackMeshes,
+      rack: altRack, rackDevices: altRackLayout.rackDevices, serverPosition: srvPos,
+    };
+    return m56Arch;
+  }
 
   const infrastructureInspector = infrastructureInspection({
     architecture, objects, infrastructure: infrastructureRoot, extras: maquetteExtras, network: networkGroup,
@@ -426,6 +544,10 @@ export function createViewer(
     clear(networkGroup);
     networkLayer.replaceChildren();
     networkLabels = [];
+    const activeDevices = network.rackDevices;
+    const activeSrvPos = network.serverPosition;
+    const activeRack = activeArch.rack;
+    const deskTop = activeSpec.furniture.deskHeight;
     const addNetworkLabel = (id: string, point: T.Vector3, active = false) => {
       const element = document.createElement('span');
       element.className = active ? 'model-label network selected' : 'model-label network';
@@ -435,14 +557,18 @@ export function createViewer(
     };
     if (isMaquette) { applyGuide(); return; }
     if (options.equipmentLabels) {
-      for (const item of Object.values(rackDevices)) {
+      for (const item of Object.values(activeDevices)) {
         addNetworkLabel(item.id, new T.Vector3(item.point.x + item.w / 2 + 0.09, item.point.y, item.point.z), options.equipment === item.id);
       }
-      addNetworkLabel(server.id, new T.Vector3(serverPosition.x, serverPosition.y + 0.13, serverPosition.z), options.equipment === server.id);
-      addNetworkLabel('RACK-01', new T.Vector3(rack.x, 0.10, maxZ(rack) + 0.015), options.equipment === 'RACK-01');
+      addNetworkLabel(server.id, new T.Vector3(activeSrvPos.x, activeSrvPos.y + 0.13, activeSrvPos.z), options.equipment === server.id);
+      addNetworkLabel('RACK-01', new T.Vector3(activeRack.x, 0.10, maxZ(activeRack) + 0.015), options.equipment === 'RACK-01');
+      if (activeSpec.layoutGroup === 'maquette56x71') {
+        addNetworkLabel('TE-01', new T.Vector3(m56Panel.x, m56Panel.y + m56Panel.h + 0.18, m56Panel.z), false);
+        addNetworkLabel('UPS-01', new T.Vector3(m56Ups.x, m56Ups.h + 0.16, m56Ups.z), false);
+      }
     }
     const ports = portMap(network).sw;
-    for (const [key, device] of [['panel', rackDevices.panel], ['switch', rackDevices.switch]] as const) {
+    for (const [key, device] of [['panel', activeDevices.panel], ['switch', activeDevices.switch]] as const) {
       for (const [i, p] of devicePorts(device).entries()) {
         const highlighted = options.ports[key] === i + 1;
         const assignment = ports[i];
@@ -502,8 +628,8 @@ export function createViewer(
         0x385970, solid(0x385970));
     }
     if (options.cables && !isMaquette) {
-      const panel = devicePorts(rackDevices.panel);
-      const ports = devicePorts(rackDevices.switch);
+      const panel = devicePorts(activeDevices.panel);
+      const ports = devicePorts(activeDevices.switch);
       const patchIndices = view === 'rack' || options.showAll ? network.links.map((_, i) => i)
         : selected ? [network.links.indexOf(selected)] : [];
       for (const index of patchIndices) {
@@ -521,48 +647,68 @@ export function createViewer(
       box(networkGroup, { x, z, w: 0.065, d: 0.045 }, y - 0.018, 0.045, 0x355374, solid(0x355374)).name = link.outlet;
       if (options.logical && view !== 'rack') {
         const color = vlans[link.equipment === 'ADM-01' ? 20 : 10].color;
-        plane(networkGroup, { x, z, w: 0.32, d: 0.13 }, furniture.deskHeight + 0.008, color, 0.86);
+        plane(networkGroup, { x, z, w: 0.32, d: 0.13 }, deskTop + 0.008, color, 0.86);
       }
       if (!options.outlets && selected !== link) continue;
-      addNetworkLabel(link.outlet, new T.Vector3(x, furniture.deskHeight + 0.42, z), selected === link);
+      addNetworkLabel(link.outlet, new T.Vector3(x, deskTop + 0.42, z), selected === link);
     }
     applyGuide();
   }
 
-  function station(group: T.Group, item: Model['admin'], admin: boolean) {
+  function station(group: T.Group, item: Model['admin'] & { column?: number }, admin: boolean) {
     const { desk, chair, orientation } = item;
     const isFront = orientation === 0;
     const furnitureGroup = new T.Group();
     furnitureGroup.name = item.id;
     group.add(furnitureGroup);
-    const top = furniture.deskHeight;
+    const top = activeSpec.furniture.deskHeight;
     const slab = models.desktop.thickness;
     tag(box(furnitureGroup, desk, top - slab, slab, colors.table), admin ? 'counter' : 'desk', item.id);
-    for (const x of [minX(desk) + 0.07, maxX(desk) - 0.07]) {
-      for (const z of [minZ(desk) + 0.07, maxZ(desk) - 0.07]) {
-        tag(box(furnitureGroup, { x, z, w: 0.045, d: 0.045 }, 0, top - slab, colors.legs), admin ? 'counter' : 'desk', item.id, 0x9f794e);
+    if (!admin && activeSpec.furniture.continuousRow) {
+      const col = item.column ?? 0;
+      const legXs = col === 0 ? [minX(desk) + 0.07] : col === 4 ? [maxX(desk) - 0.07] : col === 2 ? [desk.x] : [];
+      for (const x of legXs) {
+        for (const z of [minZ(desk) + 0.07, maxZ(desk) - 0.07]) {
+          tag(box(furnitureGroup, { x, z, w: 0.055, d: 0.055 }, 0, top - slab, colors.legs), 'desk', item.id, 0x9f794e);
+        }
+      }
+    } else {
+      for (const x of [minX(desk) + 0.07, maxX(desk) - 0.07]) {
+        for (const z of [minZ(desk) + 0.07, maxZ(desk) - 0.07]) {
+          tag(box(furnitureGroup, { x, z, w: 0.045, d: 0.045 }, 0, top - slab, colors.legs), admin ? 'counter' : 'desk', item.id, 0x9f794e);
+        }
       }
     }
     const { x, towerX, towerDepth, monitorZ, inputZ } = stationHardware(item);
+    const customHw = activeSpec.hardware;
     const t = models.tower, m = models.monitor, k = models.keyboard, s = models.seat;
-    tag(box(furnitureGroup, { x: towerX, z: desk.z, w: t.w, d: towerDepth },
-      0.035, t.h, colors.pc), 'tower', item.id);
-    tag(box(furnitureGroup, { x, z: monitorZ, w: 0.17, d: m.d }, top, 0.018, colors.pc), 'monitor', item.id);
-    tag(box(furnitureGroup, { x, z: monitorZ, w: 0.055, d: 0.04 }, top + 0.018, 0.095, colors.pc), 'monitor', item.id);
-    tag(box(furnitureGroup, { x, z: monitorZ, w: m.w, d: m.screenD }, top + 0.104, m.screenH, colors.pc), 'monitor', item.id);
-    tag(box(furnitureGroup, { x, z: monitorZ + Math.cos(orientation) * 0.019, w: 0.44, d: 0.005 }, top + 0.124, 0.23, colors.screen), 'monitor', item.id, 0x718b9b);
-    tag(box(furnitureGroup, { x, z: inputZ, w: k.w, d: k.d }, top, k.h, colors.pc), 'keyboard', item.id);
-    if (isMaquette) {
+    const tw = customHw?.towerW ?? t.w;
+    const th = customHw?.towerH ?? t.h;
+    const td = customHw ? Math.min(desk.d - 0.14, customHw.towerD) : towerDepth;
+    const tx = customHw ? x + (admin ? 0.56 : -0.44) : towerX;
+    const mw = customHw?.monitorW ?? m.w;
+    const mh = customHw?.screenH ?? m.screenH;
+    const standH = customHw ? customHw.monitorH - customHw.screenH : 0.104;
+    tag(box(furnitureGroup, { x: tx, z: desk.z, w: tw, d: td },
+      0.025, th, colors.pc), 'tower', item.id);
+    tag(box(furnitureGroup, { x, z: monitorZ, w: customHw ? 0.30 : 0.17, d: m.d }, top, 0.018, colors.pc), 'monitor', item.id);
+    tag(box(furnitureGroup, { x, z: monitorZ, w: 0.065, d: 0.045 }, top + 0.018, Math.max(0.05, standH - 0.018), colors.pc), 'monitor', item.id);
+    tag(box(furnitureGroup, { x, z: monitorZ, w: mw, d: m.screenD }, top + standH, mh, colors.pc), 'monitor', item.id);
+    tag(box(furnitureGroup, { x, z: monitorZ + Math.cos(orientation) * 0.019, w: mw - 0.06, d: 0.005 },
+      top + standH + 0.03, mh - 0.06, colors.screen), 'monitor', item.id, 0x718b9b);
+    tag(box(furnitureGroup, { x, z: inputZ, w: customHw ? 0.46 : k.w, d: customHw ? 0.16 : k.d }, top, k.h, colors.pc), 'keyboard', item.id);
+    if (isMaquette || customHw) {
       const mouse = models.mouse;
-      tag(box(furnitureGroup, { ...mouse, x: x + 0.24,
+      tag(box(furnitureGroup, { w: customHw ? 0.10 : mouse.w, d: customHw ? 0.14 : mouse.d, x: x + (customHw ? 0.34 : 0.24),
         z: inputZ }, top, mouse.h, colors.pc), 'mouse', item.id);
     }
-    const seat = { ...chair, w: s.w, d: Math.min(chair.d * 0.84, s.maxD) };
-    tag(box(furnitureGroup, { ...seat, w: 0.065, d: 0.065 }, 0.03, 0.42, colors.legs), 'chair', item.id);
+    const seat = { ...chair, w: customHw ? 0.50 : s.w, d: Math.min(chair.d * 0.84, s.maxD) };
+    const seatBaseH = customHw ? 0.34 : 0.43;
+    tag(box(furnitureGroup, { ...seat, w: 0.065, d: 0.065 }, 0.03, seatBaseH - 0.01, colors.legs), 'chair', item.id);
     tag(box(furnitureGroup, { ...seat, w: seat.w * 0.85, d: 0.065 }, 0.025, 0.04, colors.legs), 'chair', item.id);
     tag(box(furnitureGroup, { ...seat, w: 0.065, d: seat.d * 0.92 }, 0.025, 0.04, colors.legs), 'chair', item.id);
-    tag(box(furnitureGroup, seat, 0.43, 0.065, colors.seat), 'chair', item.id);
-    tag(box(furnitureGroup, { ...seat, z: (isFront ? maxZ(seat) : minZ(seat)), d: 0.055 }, 0.48, s.backH, colors.seat), 'chair', item.id);
+    tag(box(furnitureGroup, seat, seatBaseH, 0.065, colors.seat), 'chair', item.id);
+    tag(box(furnitureGroup, { ...seat, z: (isFront ? maxZ(seat) : minZ(seat)), d: 0.055 }, seatBaseH + 0.05, customHw ? 0.28 : s.backH, colors.seat), 'chair', item.id);
     plane(zones, desk, 0.015, colors.deskMark, 0.35);
     outline(zones, desk, top + 0.006, colors.deskMark);
     plane(zones, chair, 0.021, colors.chairMark, 0.43);
@@ -580,9 +726,27 @@ export function createViewer(
     label(text, a3.clone().lerp(b3, 0.5), selected);
   }
 
+  function syncArchitecture(model: Model) {
+    const nextSpec = model.spec;
+    if (nextSpec.layoutGroup === activeSpec.layoutGroup) return;
+    activeSpec = nextSpec;
+    activeArch = nextSpec.layoutGroup === 'maquette56x71' ? ensureM56Arch(model) : classicArch;
+    classicArch.group.visible = activeArch === classicArch;
+    if (m56Arch) m56Arch.group.visible = activeArch === m56Arch;
+    const r = activeSpec.room;
+    sunlight.target.position.set(r.w / 2, 0, r.d / 2);
+    const span = Math.max(r.w, r.d) * 0.9;
+    Object.assign(sunlight.shadow.camera, { left: -span, right: span, top: span, bottom: -span });
+    sunlight.shadow.camera.updateProjectionMatrix();
+    startPosition.set((activeSpec.entrance.start + activeSpec.entrance.end) / 2, eyeHeight, r.d + 0.80);
+    startLookTarget.set(startPosition.x, eyeHeight, r.d * 0.45);
+    setView(view);
+  }
+
   function showZones(model: Model, inspection: Inspection, selected: Passage, destination: string) {
     infrastructureInspector.restore();
     currentModel = model;
+    syncArchitecture(model);
     activeObstacles = createObstacles(model, techDoorOpen);
     clear(zones);
     clear(objects);
@@ -601,7 +765,7 @@ export function createViewer(
       picks.push(mesh);
       if (active) outline(zones, passage.rect, 0.033, color);
     }
-    for (const leaf of leaves) {
+    for (const leaf of activeSpec.leaves) {
       const points = Array.from({ length: 25 }, (_, i) => leafTip(leaf, i * Math.PI / 48));
       const shape = new T.Shape([leaf.hinge, ...points].map(p => new T.Vector2(p.x, -p.z)));
       const material = new T.MeshBasicMaterial({ color: colors.door, transparent: true, opacity: 0.22, depthWrite: false, side: T.DoubleSide });
@@ -613,8 +777,9 @@ export function createViewer(
       zones.add(mesh);
       line(zones, [leaf.hinge, ...points, leaf.hinge].map(p => new T.Vector3(p.x, 0.036, p.z)), colors.door);
     }
-    plane(zones, service, 0.028, colors.service, 0.32);
-    outline(zones, service, 0.032, colors.service);
+    const activeService = serviceRectFor(activeSpec.technical);
+    plane(zones, activeService, 0.028, colors.service, 0.32);
+    outline(zones, activeService, 0.032, colors.service);
     const target = [inspection.mainRoute, ...inspection.targets].find(t => t.id === destination)!;
     const { path } = target;
     if (path.length > 1) {
@@ -631,21 +796,39 @@ export function createViewer(
       plane(zones, mark, 0.066, colors.warn, 1);
       outline(zones, mark, 0.069, 0x724011);
     }
+    const deskTop = activeSpec.furniture.deskHeight;
     const activeStation = [...model.stations, model.admin].find(s => s.id === destination);
-    if (activeStation) outline(highlight, activeStation.desk, furniture.deskHeight + 0.012, colors.route);
+    if (activeStation) outline(highlight, activeStation.desk, deskTop + 0.012, colors.route);
 
-    dimension({ x: 0, z: room.d + 0.40 }, { x: room.w, z: room.d + 0.40 }, meters(room.w));
-    dimension({ x: -0.40, z: 0 }, { x: -0.40, z: room.d }, meters(room.d));
+    const activeRoom = activeSpec.room;
+    const isM56 = activeSpec.layoutGroup === 'maquette56x71';
+    const fmtCm = (m: number) => `${(m * 100 / activeSpec.scale).toFixed(1)} cm`;
+    if (isM56) {
+      const bx0 = activeRoom.w / 2 - activeSpec.base.w / 2;
+      const bx1 = activeRoom.w / 2 + activeSpec.base.w / 2;
+      const bz0 = activeRoom.d / 2 - activeSpec.base.d / 2;
+      const bz1 = activeRoom.d / 2 + activeSpec.base.d / 2;
+      dimension({ x: bx0, z: bz1 + 0.45 }, { x: bx1, z: bz1 + 0.45 }, 'Base 56.0 cm (int. 50.0 cm)');
+      dimension({ x: bx0 - 0.45, z: bz0 }, { x: bx0 - 0.45, z: bz1 }, 'Base 71.3 cm (int. 65.3 cm)');
+      const row0 = model.stations.filter(s => s.row === 0);
+      dimension({ x: minX(row0[0].desk), z: minZ(row0[0].desk) - 0.22 },
+        { x: maxX(row0[4].desk), z: minZ(row0[0].desk) - 0.22 }, 'Mesa 36.0 cm (5 PCs)');
+    } else {
+      dimension({ x: 0, z: activeRoom.d + 0.40 }, { x: activeRoom.w, z: activeRoom.d + 0.40 }, meters(activeRoom.w));
+      dimension({ x: -0.40, z: 0 }, { x: -0.40, z: activeRoom.d }, meters(activeRoom.d));
+    }
     const r = selected.rect;
     const at = selected.at ?? r;
+    const dimLabel = isM56 ? `${fmtCm(selected.width)} (${meters(selected.width)})` : meters(selected.width);
     if (selected.direction === 'x') {
-      dimension({ x: at.x, z: minZ(r) }, { x: at.x, z: maxZ(r) }, meters(selected.width), true);
+      dimension({ x: at.x, z: minZ(r) }, { x: at.x, z: maxZ(r) }, dimLabel, true);
     } else {
-      dimension({ x: minX(r), z: at.z }, { x: maxX(r), z: at.z }, meters(selected.width), true);
+      dimension({ x: minX(r), z: at.z }, { x: maxX(r), z: at.z }, dimLabel, true);
     }
-    label('Recepción', new T.Vector3(model.admin.desk.x, furniture.deskHeight + 0.2, model.admin.desk.z));
-    label('Cuarto técnico', new T.Vector3(rack.x, serverPosition.y + 0.26, rack.z));
-    label('Espera', new T.Vector3(waiting.x, 0.72, waiting.z));
+    label('Recepción', new T.Vector3(model.admin.desk.x, deskTop + 0.2, model.admin.desk.z));
+    label(isM56 ? 'Cuarto servicio (10.5 × 17 cm)' : 'Cuarto técnico',
+      new T.Vector3(activeArch.rack.x, activeArch.serverPosition.y + 0.26, activeArch.rack.z));
+    label('Espera', new T.Vector3(activeSpec.waiting.x, 0.72, activeSpec.waiting.z));
     renderer.shadowMap.needsUpdate = true;
   }
 
@@ -671,10 +854,12 @@ export function createViewer(
     const { clientWidth: w, clientHeight: h } = container;
     if (w === 0 || h === 0) return;
     const ratio = w / h;
+    const isM56 = activeSpec.layoutGroup === 'maquette56x71';
     const halfHeight = view === 'detail' ? detail?.climate
       ? Math.max(detail.climate.halfHeight, 0.67 / ratio) : Math.max(0.88, 1.15 / ratio) : isMaquette ? Math.max(view === 'top' ? 7.05 : 8.65, 8.3 / ratio)
       : view === 'rack' ? Math.max(0.70, 0.82 / ratio)
-        : Math.max(view === 'top' ? 5.85 : 6.95, 6.4 / ratio);
+        : isM56 ? Math.max(view === 'top' ? 7.9 : 8.8, 7.6 / ratio)
+          : Math.max(view === 'top' ? 5.85 : 6.95, 6.4 / ratio);
     camera.left = -halfHeight * ratio;
     camera.right = halfHeight * ratio;
     camera.top = halfHeight;
@@ -703,9 +888,11 @@ export function createViewer(
       onInspectTarget?.(null);
     }
     view = next;
+    const activeRoom = activeSpec.room;
+    const activeRack = activeArch.rack;
     labelLayer.classList.toggle('rack-view', view === 'rack');
-    controls.target.copy(view === 'detail' && detail ? detail.point : view === 'bottom' ? new T.Vector3(room.w / 2, -0.2, room.d / 2) : view === 'rack' ? new T.Vector3(rack.x, 0.49, rack.z + 0.18)
-      : new T.Vector3(room.w / 2, view === 'top' ? 0 : 0.42, room.d / 2));
+    controls.target.copy(view === 'detail' && detail ? detail.point : view === 'bottom' ? new T.Vector3(activeRoom.w / 2, -0.2, activeRoom.d / 2) : view === 'rack' ? new T.Vector3(activeRack.x, 0.49, activeRack.z + 0.18)
+      : new T.Vector3(activeRoom.w / 2, view === 'top' ? 0 : 0.42, activeRoom.d / 2));
     camera.zoom = 1;
     // Reset any damped orbit delta before switching presets.
     controls.enableDamping = false;
@@ -715,9 +902,9 @@ export function createViewer(
     camera.position.copy(controls.target).add(view === 'detail' && detail ? detail.offset : view === 'bottom' ? new T.Vector3(0, -18, 0.002) : view === 'top'
       ? new T.Vector3(0, 18, 0.00001) : view === 'rack' ? new T.Vector3(-0.12, 0.40, 1.85) : new T.Vector3(9, 13, 14));
     renderer.shadowMap.enabled = view === 'iso' || view === 'rack' || view === 'detail';
-    for (const mesh of upperWalls) mesh.visible = view === 'iso' || view === 'detail';
-    for (const mesh of rackForeground) mesh.visible = view !== 'rack' && (view === 'iso' || !upperWalls.includes(mesh));
-    for (const mesh of ghostWalls) {
+    for (const mesh of activeArch.upperWalls) mesh.visible = view === 'iso' || view === 'detail';
+    for (const mesh of activeArch.rackForeground) mesh.visible = view !== 'rack' && (view === 'iso' || !activeArch.upperWalls.includes(mesh));
+    for (const mesh of activeArch.ghostWalls) {
       mesh.material = view !== 'top' ? ghost : solids.get(colors.wall)!;
       technicalMaterials.delete(mesh);
       applyPaper(mesh);
@@ -904,7 +1091,7 @@ export function createViewer(
       const deltaZ = (dirZ / len) * stepDist;
 
       const currentPos = { x: fpCamera.position.x, z: fpCamera.position.z };
-      const newPos = stepMovement(currentPos, { x: deltaX, z: deltaZ }, 0.22, activeObstacles);
+      const newPos = stepMovement(currentPos, { x: deltaX, z: deltaZ }, 0.22, activeObstacles, activeSpec);
       fpCamera.position.x = newPos.x;
       fpCamera.position.z = newPos.z;
     }
@@ -921,9 +1108,9 @@ export function createViewer(
     currentLookTarget = null;
     controls.enabled = false;
     resetTourPosition();
-    for (const mesh of upperWalls) mesh.visible = true;
-    for (const mesh of ghostWalls) mesh.material = solids.get(colors.wall)!;
-    for (const mesh of rackForeground) mesh.visible = true;
+    for (const mesh of activeArch.upperWalls) mesh.visible = true;
+    for (const mesh of activeArch.ghostWalls) mesh.material = solids.get(colors.wall)!;
+    for (const mesh of activeArch.rackForeground) mesh.visible = true;
 
     // Strict separation: completely hide all floating labels, 3D dimension geometry, and circulation overlays
     labelLayer.hidden = true;
@@ -934,7 +1121,7 @@ export function createViewer(
 
     fit();
     onTourState?.(true, false);
-    onZoneState?.(getZoneName(fpCamera.position.x, fpCamera.position.z));
+    onZoneState?.(getZoneName(fpCamera.position.x, fpCamera.position.z, activeSpec));
     fpControls.lock();
   }
 
@@ -1003,7 +1190,7 @@ export function createViewer(
     raycaster.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), activeCamera);
 
     if (isTour) {
-      const doorHit = raycaster.intersectObjects(techDoorMeshes)[0];
+      const doorHit = raycaster.intersectObjects(activeArch.techDoorMeshes)[0];
       if (doorHit && doorHit.distance < 3.0) {
         toggleTechDoor();
         return;
@@ -1012,7 +1199,7 @@ export function createViewer(
         onOpenFicha?.(currentLookTarget);
         return;
       }
-      const equipHit = raycaster.intersectObjects([...rackMeshes, ...objects.children], true)[0];
+      const equipHit = raycaster.intersectObjects([...activeArch.rackMeshes, ...objects.children], true)[0];
       const clickedId = (equipHit && equipHit.distance < 4.5) ? resolveEquipmentId(equipHit.object) : null;
       if (clickedId) {
         onOpenFicha?.(clickedId);
@@ -1044,7 +1231,7 @@ export function createViewer(
     }
 
     const first = zones.visible ? raycaster.intersectObjects(picks)[0] : undefined;
-    const rackHit = raycaster.intersectObjects(rackMeshes)[0];
+    const rackHit = raycaster.intersectObjects(activeArch.rackMeshes)[0];
     if (rackHit && (!first || rackHit.distance < first.distance)) {
       onEquipment(rackHit.object.name, rackHit.object.userData.port);
       return;
@@ -1070,11 +1257,11 @@ export function createViewer(
 
     if (isTour) {
       updateFirstPerson(dt);
-      const currentZone = getZoneName(fpCamera.position.x, fpCamera.position.z);
+      const currentZone = getZoneName(fpCamera.position.x, fpCamera.position.z, activeSpec);
       onZoneState?.(currentZone);
 
       raycaster.setFromCamera(centerReticle, fpCamera);
-      const equipHit = raycaster.intersectObjects([...rackMeshes, ...objects.children], true)[0];
+      const equipHit = raycaster.intersectObjects([...activeArch.rackMeshes, ...objects.children], true)[0];
       const targetId = (equipHit && equipHit.distance < 4.0) ? resolveEquipmentId(equipHit.object) : null;
       if (targetId !== currentLookTarget) {
         currentLookTarget = targetId;

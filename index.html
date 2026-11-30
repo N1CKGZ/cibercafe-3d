@@ -2,8 +2,11 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#111827" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111b2c" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Cibercafé 3D" />
     <link rel="icon" href="data:," />
     <title>Cibercafé 3D · Inspección geométrica</title>
   </head>
@@ -64,6 +67,15 @@
               <span><kbd>Mouse</kbd> Mirar</span>
               <span><kbd>Esc</kbd> Liberar cursor</span>
             </div>
+            <div id="tour-touch-pad" class="tour-touch-pad" aria-label="Controles táctiles de recorrido">
+              <button type="button" class="touch-dpad-btn touch-up" data-move="forward" aria-label="Avanzar">▲</button>
+              <div class="touch-dpad-row">
+                <button type="button" class="touch-dpad-btn touch-left" data-move="left" aria-label="Izquierda">◄</button>
+                <button type="button" class="touch-dpad-btn touch-down" data-move="backward" aria-label="Retroceder">▼</button>
+                <button type="button" class="touch-dpad-btn touch-right" data-move="right" aria-label="Derecha">►</button>
+              </div>
+              <span class="touch-pad-tip">Arrastra pantalla para mirar</span>
+            </div>
             <div id="tour-prompt" class="tour-prompt" hidden>
               <p>Cursor liberado · Haz clic en la pantalla para reanudar el recorrido</p>
             </div>
@@ -106,6 +118,13 @@
         </div>
       </section>
       <aside class="inspector" aria-labelledby="inspector-title">
+        <button id="mobile-sheet-toggle" class="mobile-sheet-toggle" type="button" aria-expanded="false">
+          <span class="sheet-grabber" aria-hidden="true"></span>
+          <span class="sheet-bar-row">
+            <span id="mobile-sheet-label" class="sheet-bar-label">Controles · Modelo técnico</span>
+            <span id="mobile-sheet-chevron" class="sheet-bar-chevron" aria-hidden="true">Abrir ▲</span>
+          </span>
+        </button>
         <section id="final-panel" hidden aria-labelledby="final-title">
           <span class="eyebrow">MAQUETA REAL · 56 × 71.3 CM</span>
           <h2 id="final-title">Versión final</h2>

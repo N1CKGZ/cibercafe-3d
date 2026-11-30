@@ -236,7 +236,7 @@ details p { margin-top: 5px; }
   .header-stats span { font-size: 10px; }
 }
 @media (max-width: 395px) { .header-stats span:last-child { display: none; } }
-#maquette-panel[hidden], .maquette-mode .inspector > :not(#maquette-panel), .maquette-mode .view-footer .legend { display: none; }
+#maquette-panel[hidden], .maquette-mode .inspector > :not(#maquette-panel):not(#mobile-sheet-toggle), .maquette-mode .view-footer .legend { display: none; }
 .maquette-mode #maquette-panel { border-top: 0; padding: 0; }
 #maquette-panel > p, #maquette-panel select { margin: 8px 0; }
 #maquette-panel h3 { margin: 10px 0 5px; }
@@ -314,7 +314,7 @@ details p { margin-top: 5px; }
 .floor-controls p:last-child { margin-bottom: 0; }
 
 #infrastructure-panel[hidden],
-.infrastructure-mode .inspector > :not(#infrastructure-panel),
+.infrastructure-mode .inspector > :not(#infrastructure-panel):not(#mobile-sheet-toggle),
 .infrastructure-mode .view-footer .legend { display: none; }
 .infrastructure-mode #infrastructure-panel { border-top: 0; padding: 0; }
 #infrastructure-panel > label { display: block; margin: 12px 0 5px; font-size: .83rem; font-weight: 600; }
@@ -327,7 +327,7 @@ details p { margin-top: 5px; }
 .infrastructure-legend { border-left: 3px solid #7d9eaf; padding-left: 9px; line-height: 1.7; }
 
 #final-panel[hidden],
-.final-mode .inspector > :not(#final-panel),
+.final-mode .inspector > :not(#final-panel):not(#mobile-sheet-toggle),
 .final-mode .view-footer .legend { display: none; }
 .final-mode #final-panel { border-top: 0; padding: 0; }
 #final-panel > label { display: block; margin: 12px 0 5px; font-size: .83rem; font-weight: 600; }
@@ -361,5 +361,317 @@ details p { margin-top: 5px; }
   min-height: 28px; width: 28px; padding: 0; border-radius: 6px; flex-shrink: 0;
 }
 #cable-banner-close:hover { background: #1e293b; color: #fff; border-color: #64748b; }
+
+/* ============================================================================
+   Mobile & iPhone 13 (390×844 pt, iOS Safari, safe-area & touch controls)
+   ============================================================================ */
+.mobile-sheet-toggle { display: none; }
+.tour-touch-pad { display: none; }
+
+body.touch-device .tour-hints { display: none; }
+body.touch-device .tour-touch-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  pointer-events: auto;
+  padding: 6px;
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.touch-dpad-row { display: flex; gap: 6px; }
+.touch-dpad-btn {
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 16px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.touch-dpad-btn:active,
+.touch-dpad-btn.active {
+  background: rgba(19, 107, 97, 0.92);
+  border-color: #5eead4;
+  transform: scale(0.95);
+}
+.touch-pad-tip {
+  font-size: 10px;
+  font-weight: 650;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.72);
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  html, body {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: #111b2c;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Compact iOS header respecting notch / Dynamic Island safe area */
+  .masthead {
+    min-height: 0;
+    padding: calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .brand { gap: 9px; min-width: 0; }
+  .brand-icon { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; }
+  .brand-icon::before { width: 11px; height: 11px; }
+  .masthead .eyebrow { font-size: 8.5px; letter-spacing: .12em; display: block; }
+  h1 { font-size: 17px; line-height: 1.15; }
+  .header-stats { gap: 10px; flex-shrink: 0; }
+  .header-stats strong { font-size: 12px; }
+  .header-stats span { font-size: 9.5px; gap: 1px; }
+
+  /* Full-height mobile workspace */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
+    max-width: none;
+    background: #edf1f6;
+  }
+  .viewer {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 0;
+    border-radius: 0;
+  }
+
+  /* Sleek 2-row control bar: scrollable pill tabs + compact camera controls */
+  .viewbar {
+    padding: 7px calc(10px + env(safe-area-inset-right)) 7px calc(10px + env(safe-area-inset-left));
+    gap: 6px;
+    flex-shrink: 0;
+    background: #ffffff;
+  }
+  .modes {
+    width: 100%;
+    margin-right: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-bottom: 1px;
+  }
+  .modes::-webkit-scrollbar { display: none; }
+  .modes button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    min-height: 34px;
+  }
+  .viewbar > .segmented:not(.modes) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .viewbar > .segmented:not(.modes) button,
+  .camera-tools button {
+    padding: 6px 9px;
+    font-size: 11.5px;
+    min-height: 34px;
+    white-space: nowrap;
+  }
+  .camera-tools button { min-width: 34px; }
+
+  /* Maximized 3D viewport */
+  .viewport {
+    flex: 1;
+    min-height: 0 !important;
+    height: auto !important;
+    overscroll-behavior: none;
+  }
+  .view-footer {
+    padding: 5px 12px;
+    font-size: 10.5px;
+    gap: 6px;
+    flex-shrink: 0;
+    margin-bottom: calc(54px + env(safe-area-inset-bottom));
+  }
+  .view-footer .legend { display: none; }
+  body.tour-active .view-footer { display: none; }
+
+  /* Native iOS bottom sheet for the inspector */
+  .inspector {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    border-radius: 18px 18px 0 0;
+    border: 1px solid #cbd5e1;
+    border-bottom: 0;
+    box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.22);
+    padding: 0 calc(16px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    height: calc(54px + env(safe-area-inset-bottom));
+    max-height: 62dvh;
+    overflow: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    transition: height 0.26s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s ease;
+    background: #ffffff;
+  }
+  body.mobile-sheet-open .inspector {
+    height: 60dvh;
+    overflow-y: auto;
+  }
+  body.tour-active .inspector {
+    transform: translateY(115%);
+    pointer-events: none;
+  }
+
+  .mobile-sheet-toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    width: calc(100% + 32px);
+    margin: 0 -16px 6px;
+    padding: 7px 16px 10px;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 18px 18px 0 0;
+    color: var(--ink);
+    min-height: 54px;
+    text-align: left;
+  }
+  .mobile-sheet-toggle:hover { border-color: var(--line); }
+  .sheet-grabber {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    align-self: center;
+    margin-bottom: 2px;
+  }
+  .sheet-bar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+  }
+  .sheet-bar-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sheet-bar-chevron {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    background: #dff2ed;
+    padding: 3px 9px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  /* Prevent iOS Safari auto-zoom on dropdowns & inputs (requires >= 16px) */
+  select, input[type="text"], input[type="number"] {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  .toggles { gap: 10px 14px; font-size: 13px; }
+  .toggles input { width: 18px; height: 18px; }
+  .network-actions button { min-height: 38px; font-size: 12.5px; }
+  .port-grid { gap: 4px; }
+  .port-grid button { min-height: 30px; font-size: 11px; }
+
+  /* Compact 3D labels, cable banner & tour HUD on 390px screens */
+  .model-label { font-size: 9px; padding: 2px 5px; }
+  .cable-banner {
+    bottom: 10px;
+    width: calc(100% - 16px);
+    padding: 8px 11px;
+    gap: 8px;
+    max-height: 44%;
+    overflow-y: auto;
+  }
+  .cable-banner-top { font-size: 12px; gap: 6px; }
+  #cable-banner-route { font-size: 11.5px; }
+  .cable-banner-detail { font-size: 10.5px; }
+
+  .tour-hud { padding: 8px; }
+  .tour-header { flex-direction: column; align-items: stretch; gap: 6px; }
+  .tour-actions { padding: 6px 8px; gap: 5px; width: 100%; }
+  .tour-actions button { font-size: 11px; padding: 6px 8px; min-height: 32px; flex: 1 1 auto; }
+  .tour-zone { align-self: flex-start; font-size: 10.5px; padding: 5px 10px; }
+  .tour-target {
+    max-width: calc(100% - 16px);
+    white-space: normal;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .tour-target kbd, .tour-resume-btn kbd { display: none; }
+  .tour-modal { padding: 10px; }
+  .tour-modal-card { max-height: 85%; }
+}
+
+/* iPhone 13 Landscape (844 × 390 pt): maximize wide 3D view & respect side notch */
+@media (max-height: 450px) and (orientation: landscape) and (pointer: coarse) {
+  .masthead {
+    padding: 4px calc(14px + env(safe-area-inset-right)) 4px calc(14px + env(safe-area-inset-left));
+    min-height: 0;
+  }
+  .masthead .eyebrow { display: none; }
+  .brand-icon { width: 24px; height: 24px; }
+  h1 { font-size: 15px; }
+  .viewbar {
+    padding: 4px calc(10px + env(safe-area-inset-right)) 4px calc(10px + env(safe-area-inset-left));
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+  }
+  .view-footer { display: none; }
+  .touch-dpad-btn { width: 42px; height: 42px; min-height: 42px; }
+}
+
 
 

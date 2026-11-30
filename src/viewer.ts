@@ -1311,7 +1311,9 @@ export function createViewer(
     fit();
     onTourState?.(true, false);
     onZoneState?.(getZoneName(fpCamera.position.x, fpCamera.position.z, activeSpec));
-    fpControls.lock();
+    if (!window.matchMedia('(pointer: coarse)').matches) {
+      fpControls.lock();
+    }
   }
 
   function exitTour() {
@@ -1344,34 +1346,37 @@ export function createViewer(
   setView('iso');
   const raycaster = new T.Raycaster();
   let start: Point | undefined;
-  let isDraggingLook = false;
+  let lookPointerId: number | null = null;
   let prevPointer = { x: 0, y: 0 };
   const lookEuler = new T.Euler(0, 0, 0, 'YXZ');
 
   renderer.domElement.addEventListener('pointerdown', e => {
     start = { x: e.clientX, z: e.clientY };
-    if (isTour && !fpControls.isLocked) {
-      isDraggingLook = true;
+    if (isTour && !fpControls.isLocked && lookPointerId === null) {
+      lookPointerId = e.pointerId;
       prevPointer = { x: e.clientX, y: e.clientY };
     }
   });
 
   window.addEventListener('pointermove', e => {
-    if (isTour && !fpControls.isLocked && isDraggingLook) {
+    if (isTour && !fpControls.isLocked && lookPointerId === e.pointerId) {
       const dx = e.clientX - prevPointer.x;
       const dy = e.clientY - prevPointer.y;
       prevPointer = { x: e.clientX, y: e.clientY };
+      const sensitivity = e.pointerType === 'touch' ? 0.0042 : 0.003;
       lookEuler.setFromQuaternion(fpCamera.quaternion);
-      lookEuler.y -= dx * 0.003;
-      lookEuler.x -= dy * 0.003;
+      lookEuler.y -= dx * sensitivity;
+      lookEuler.x -= dy * sensitivity;
       lookEuler.x = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, lookEuler.x));
       fpCamera.quaternion.setFromEuler(lookEuler);
     }
   });
 
-  window.addEventListener('pointerup', () => {
-    isDraggingLook = false;
-  });
+  const endLook = (e: PointerEvent) => {
+    if (lookPointerId === e.pointerId) lookPointerId = null;
+  };
+  window.addEventListener('pointerup', endLook);
+  window.addEventListener('pointercancel', endLook);
   function visibleCableHit(maxDist = Infinity): { info: CableInfo; distance: number } | null {
     const candidates: T.Object3D[] = [];
     const extras = activeArch.extras;
@@ -1397,7 +1402,8 @@ export function createViewer(
   }
 
   renderer.domElement.addEventListener('pointerup', e => {
-    if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.z) > 5) return;
+    const tapTolerance = e.pointerType === 'touch' ? 12 : 5;
+    if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.z) > tapTolerance) return;
     const r = renderer.domElement.getBoundingClientRect();
     const activeCamera = isTour ? fpCamera : camera;
     raycaster.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), activeCamera);
@@ -1427,7 +1433,7 @@ export function createViewer(
         onOpenFicha?.(clickedId);
         return;
       }
-      if (!fpControls.isLocked) {
+      if (!fpControls.isLocked && e.pointerType !== 'touch' && !window.matchMedia('(pointer: coarse)').matches) {
         fpControls.lock();
       }
       return;
@@ -1548,8 +1554,11 @@ export function createViewer(
     exitTour,
     resetTourPosition,
     toggleTechDoor,
+    setTouchMove(dir: 'forward' | 'backward' | 'left' | 'right', active: boolean) {
+      moveKeys[dir] = active;
+    },
     isTourActive: () => isTour,
-    requestPointerLock: () => { if (isTour) fpControls.lock(); },
+    requestPointerLock: () => { if (isTour && !window.matchMedia('(pointer: coarse)').matches) fpControls.lock(); },
     unlockPointer: () => { if (fpControls.isLocked) fpControls.unlock(); },
     getCurrentLookTarget: () => currentLookTarget,
   };

@@ -69,6 +69,8 @@ const tourModalTitle = element<HTMLElement>('tour-modal-title');
 const tourModalBody = element<HTMLElement>('tour-modal-body');
 const tourModalClose = element<HTMLButtonElement>('tour-modal-close');
 const tourModalResume = element<HTMLButtonElement>('tour-modal-resume');
+const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+if (isTouchDevice) document.body.classList.add('touch-device');
 
 function onTourState(active: boolean, locked: boolean) {
   tourStart.hidden = active;
@@ -76,7 +78,9 @@ function onTourState(active: boolean, locked: boolean) {
   element('iso').setAttribute('aria-pressed', String(!active && !rackView));
   element('top').setAttribute('aria-pressed', 'false');
   tourHud.hidden = !active;
-  tourPrompt.hidden = !active || locked || !tourModal.hidden;
+  tourPrompt.hidden = !active || locked || !tourModal.hidden || isTouchDevice;
+  document.body.classList.toggle('tour-active', active);
+  if (active) setMobileSheet(false);
   if (!active) {
     tourTarget.hidden = true;
     tourModal.hidden = true;
@@ -84,10 +88,14 @@ function onTourState(active: boolean, locked: boolean) {
   const hint = document.querySelector('.view-hint');
   if (hint) {
     hint.textContent = active
-      ? (locked
-        ? 'W/A/S/D: Moverse · Shift: Correr · Mouse: Mirar · E: Puerta técnica · F: Ficha · Esc: Liberar cursor'
-        : 'Cursor liberado · Haz clic en la pantalla para reanudar o usa los botones superiores')
-      : (rackView ? 'Selecciona un equipo o un puerto · Rueda para acercar' : 'Arrastra para orbitar · Rueda para acercar');
+      ? (isTouchDevice
+        ? 'Arrastra para mirar · Usa las flechas para caminar · Toca un cable o equipo'
+        : (locked
+          ? 'W/A/S/D: Moverse · Shift: Correr · Mouse: Mirar · E: Puerta técnica · F: Ficha · Esc: Liberar cursor'
+          : 'Cursor liberado · Haz clic en la pantalla para reanudar o usa los botones superiores'))
+      : (isTouchDevice
+        ? '1 dedo: orbitar · 2 dedos: zoom · Toca un cable o equipo'
+        : (rackView ? 'Selecciona un equipo o un puerto · Rueda para acercar' : 'Arrastra para orbitar · Rueda para acercar'));
   }
 }
 
@@ -476,8 +484,13 @@ function setMode(next: ViewerMode) {
       : isFinal ? 'final-title' : 'inspector-title');
   tourStart.hidden = enabled;
   for (const [index, button] of modes.entries()) {
-    button.setAttribute('aria-pressed', String(index === ['technical', 'maquette', 'infrastructure', 'final'].indexOf(next)));
+    const activeTab = index === ['technical', 'maquette', 'infrastructure', 'final'].indexOf(next);
+    button.setAttribute('aria-pressed', String(activeTab));
+    if (activeTab && window.innerWidth <= 760) {
+      button.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
   }
+  updateMobileSheetLabel(next);
   viewer?.setMaquette(enabled, selectMaterial);
   viewer?.setView('iso');
   element('iso').setAttribute('aria-pressed', 'true');
@@ -489,7 +502,9 @@ function setMode(next: ViewerMode) {
   if (next === 'infrastructure') infrastructureUI.refresh();
   if (isFinal) finalPanelUI.refresh();
   if (enabled || isFinal) document.querySelector('.view-hint')!.textContent = isFinal
-    ? 'Selecciona una computadora o pulsa «Acercar conexiones del puesto» para ver enchufes RJ45 y luz.'
+    ? (isTouchDevice
+      ? 'Toca cualquier cable o equipo para ver su recorrido · Abre «Controles» abajo.'
+      : 'Selecciona una computadora o pulsa «Acercar conexiones del puesto» para ver enchufes RJ45 y luz.')
     : next === 'infrastructure'
       ? 'Selecciona una computadora para seguir Ethernet y electricidad.'
       : 'Selecciona una pieza para ver sus materiales.';
@@ -819,4 +834,68 @@ element('criteria').textContent =
   `El visor busca la ruta que admite el cuadrado más ancho en una malla de ${study.grid * 100} cm. ` +
   `Se cuentan los puestos que alcanzan ${meters(study.width)}. Las puertas se prueban abiertas a 90°. ` +
   'El marcador indica un punto de anchura mínima. Las coordenadas parten de la esquina exterior posterior izquierda, con z hacia la entrada. El ancho de ensayo sirve para comparar la geometría.';
+
+const mobileSheetToggle = element<HTMLButtonElement>('mobile-sheet-toggle');
+const mobileSheetLabel = element<HTMLElement>('mobile-sheet-label');
+const mobileSheetChevron = element<HTMLElement>('mobile-sheet-chevron');
+let mobileSheetOpen = false;
+
+function setMobileSheet(open: boolean) {
+  mobileSheetOpen = open;
+  document.body.classList.toggle('mobile-sheet-open', open);
+  mobileSheetToggle.setAttribute('aria-expanded', String(open));
+  mobileSheetChevron.textContent = open ? 'Ocultar ▼' : 'Abrir ▲';
+}
+
+function updateMobileSheetLabel(mode: 'technical' | 'maquette' | 'infrastructure' | 'final') {
+  const names = {
+    technical: 'Controles · Modelo técnico',
+    maquette: 'Controles · Maqueta y materiales',
+    infrastructure: 'Controles · Infraestructura oculta',
+    final: 'Controles · Versión final',
+  };
+  mobileSheetLabel.textContent = names[mode];
+}
+
+mobileSheetToggle.addEventListener('click', () => setMobileSheet(!mobileSheetOpen));
+
+for (const id of ['final-focus-station', 'final-focus-rack', 'final-reset', 'rack-view', 'infrastructure-bottom', 'infrastructure-reset']) {
+  document.getElementById(id)?.addEventListener('click', () => {
+    if (window.innerWidth <= 760) setMobileSheet(false);
+  });
+}
+
+for (const btn of document.querySelectorAll<HTMLButtonElement>('#tour-touch-pad .touch-dpad-btn')) {
+  const dir = btn.dataset.move as 'forward' | 'backward' | 'left' | 'right' | undefined;
+  if (!dir) continue;
+  const startMove = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    btn.classList.add('active');
+    viewer?.setTouchMove(dir, true);
+  };
+  const stopMove = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    btn.classList.remove('active');
+    viewer?.setTouchMove(dir, false);
+  };
+  btn.addEventListener('pointerdown', startMove);
+  btn.addEventListener('pointerup', stopMove);
+  btn.addEventListener('pointercancel', stopMove);
+  btn.addEventListener('pointerleave', stopMove);
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+if (isTouchDevice) {
+  const hint = document.querySelector('.view-hint');
+  if (hint) hint.textContent = '1 dedo: orbitar · 2 dedos: zoom · Toca un cable o equipo';
+}
+
 updateModel();
+
+const requestedMode = new URLSearchParams(window.location.search).get('modo') || window.location.hash.replace(/^#/, '');
+if (requestedMode === 'final' || requestedMode === 'maquette' || requestedMode === 'infrastructure') {
+  setMode(requestedMode);
+}
+

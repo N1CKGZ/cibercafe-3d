@@ -48,7 +48,10 @@ function resolveEquipmentId(obj: T.Object3D | null): string | null {
       cur.name === 'PP-01' ||
       cur.name === 'SW-01' ||
       cur.name === 'RTR-01' ||
-      cur.name === 'ONT-01'
+      cur.name === 'ONT-01' ||
+      cur.name === 'TE-01' ||
+      cur.name === 'UPS-01' ||
+      cur.name.startsWith('HVAC-')
     )) {
       return cur.name;
     }
@@ -595,6 +598,10 @@ export function createViewer(
       if (activeSpec.layoutGroup === 'maquette56x71') {
         addNetworkLabel('TE-01', new T.Vector3(m56Panel.x - 0.12, m56Panel.y + m56Panel.h + 0.18, m56Panel.z), options.equipment === 'TE-01');
         addNetworkLabel('UPS-01', new T.Vector3(m56Ups.x - 0.16, m56Ups.h + 0.12, m56Ups.z + 0.22), options.equipment === 'UPS-01');
+        if (view === 'rack') {
+          addNetworkLabel('PE-UPS', new T.Vector3(m56Ups.x, 0.54, 0.28), false);
+          addNetworkLabel('HVAC-03 (12k BTU)', new T.Vector3(9.92, 2.52, 2.00), options.equipment === 'HVAC-03');
+        }
       }
     }
     const ports = portMap(network).sw;
@@ -904,7 +911,7 @@ export function createViewer(
     const isM56 = activeSpec.layoutGroup === 'maquette56x71';
     const halfHeight = view === 'detail' ? detail?.climate
       ? Math.max(detail.climate.halfHeight, 0.67 / ratio) : Math.max(0.88, 1.15 / ratio) : isMaquette ? Math.max(view === 'top' ? 7.05 : 8.65, 8.3 / ratio)
-      : view === 'rack' ? Math.max(0.70, 0.82 / ratio)
+      : view === 'rack' ? (isM56 ? Math.max(1.30, 1.38 / ratio) : Math.max(0.70, 0.82 / ratio))
         : isM56 ? Math.max(view === 'top' ? 7.9 : 8.8, 7.6 / ratio)
           : Math.max(view === 'top' ? 5.85 : 6.95, 6.4 / ratio);
     camera.left = -halfHeight * ratio;
@@ -937,17 +944,27 @@ export function createViewer(
     view = next;
     const activeRoom = activeSpec.room;
     const activeRack = activeArch.rack;
+    const isM56 = activeSpec.layoutGroup === 'maquette56x71';
     labelLayer.classList.toggle('rack-view', view === 'rack');
-    controls.target.copy(view === 'detail' && detail ? detail.point : view === 'bottom' ? new T.Vector3(activeRoom.w / 2, -0.2, activeRoom.d / 2) : view === 'rack' ? new T.Vector3(activeRack.x, 0.49, activeRack.z + 0.18)
-      : new T.Vector3(activeRoom.w / 2, view === 'top' ? 0 : 0.42, activeRoom.d / 2));
+    controls.target.copy(
+      view === 'detail' && detail ? detail.point
+        : view === 'bottom' ? new T.Vector3(activeRoom.w / 2, -0.2, activeRoom.d / 2)
+          : view === 'rack' ? (isM56 ? new T.Vector3(9.18, 0.78, 1.18) : new T.Vector3(activeRack.x, 0.49, activeRack.z + 0.18))
+            : new T.Vector3(activeRoom.w / 2, view === 'top' ? 0 : 0.42, activeRoom.d / 2),
+    );
     camera.zoom = 1;
     // Reset any damped orbit delta before switching presets.
     controls.enableDamping = false;
     controls.update();
     controls.enableRotate = view !== 'top' && view !== 'bottom';
     controls.maxPolarAngle = view === 'bottom' ? Math.PI - 0.0001 : Math.PI / 2 - (view === 'detail' ? 0 : 0.09);
-    camera.position.copy(controls.target).add(view === 'detail' && detail ? detail.offset : view === 'bottom' ? new T.Vector3(0, -18, 0.002) : view === 'top'
-      ? new T.Vector3(0, 18, 0.00001) : view === 'rack' ? new T.Vector3(-0.12, 0.40, 1.85) : new T.Vector3(9, 13, 14));
+    camera.position.copy(controls.target).add(
+      view === 'detail' && detail ? detail.offset
+        : view === 'bottom' ? new T.Vector3(0, -18, 0.002)
+          : view === 'top' ? new T.Vector3(0, 18, 0.00001)
+            : view === 'rack' ? (isM56 ? new T.Vector3(-1.45, 1.25, 2.75) : new T.Vector3(-0.12, 0.40, 1.85))
+              : new T.Vector3(9, 13, 14),
+    );
     renderer.shadowMap.enabled = view === 'iso' || view === 'rack' || view === 'detail';
     for (const mesh of activeArch.upperWalls) mesh.visible = view === 'iso' || view === 'detail';
     for (const mesh of activeArch.rackForeground) mesh.visible = view !== 'rack' && (view === 'iso' || !activeArch.upperWalls.includes(mesh));
@@ -1316,6 +1333,21 @@ export function createViewer(
     }
   }
 
+  function teleportToServiceRoom() {
+    if (!isTour) {
+      startTour();
+    }
+    setTechDoor(true);
+    if (activeSpec.layoutGroup === 'maquette56x71') {
+      fpCamera.position.set(9.05, eyeHeight, 2.86);
+      fpCamera.lookAt(9.18, 0.88, 0.80);
+    } else {
+      fpCamera.position.set(8.62, eyeHeight, 2.58);
+      fpCamera.lookAt(9.35, 0.82, 1.55);
+    }
+    onZoneState?.(getZoneName(fpCamera.position.x, fpCamera.position.z, activeSpec));
+  }
+
   function exitTour() {
     if (!isTour) return;
     isTour = false;
@@ -1427,8 +1459,11 @@ export function createViewer(
         onOpenFicha?.(currentLookTarget);
         return;
       }
-      const equipHit = raycaster.intersectObjects([...activeArch.rackMeshes, ...objects.children], true)[0];
-      const clickedId = (equipHit && equipHit.distance < 4.5) ? resolveEquipmentId(equipHit.object) : null;
+      const fpEquipTargets: T.Object3D[] = [...activeArch.rackMeshes, ...objects.children];
+      if (activeArch.extras) fpEquipTargets.push(activeArch.extras.baseAndRoom, activeArch.extras.climateGroup);
+      const equipHit = raycaster.intersectObjects(fpEquipTargets, true)
+        .find(h => h.distance < 4.5 && resolveEquipmentId(h.object) !== null);
+      const clickedId = equipHit ? resolveEquipmentId(equipHit.object) : null;
       if (clickedId) {
         onOpenFicha?.(clickedId);
         return;
@@ -1504,7 +1539,10 @@ export function createViewer(
 
       raycaster.setFromCamera(centerReticle, fpCamera);
       const cableHit = visibleCableHit(3.0);
-      const equipHit = raycaster.intersectObjects([...activeArch.rackMeshes, ...objects.children], true)[0];
+      const fpEquipTargets: T.Object3D[] = [...activeArch.rackMeshes, ...objects.children];
+      if (activeArch.extras) fpEquipTargets.push(activeArch.extras.baseAndRoom, activeArch.extras.climateGroup);
+      const equipHit = raycaster.intersectObjects(fpEquipTargets, true)
+        .find(h => h.distance < 4.0 && resolveEquipmentId(h.object) !== null);
       if (cableHit && (!equipHit || cableHit.distance <= equipHit.distance + 0.08)) {
         currentLookCable = cableHit.info;
         const labelText = cableHit.info.title;
@@ -1514,7 +1552,7 @@ export function createViewer(
         }
       } else {
         currentLookCable = null;
-        const targetId = (equipHit && equipHit.distance < 4.0) ? resolveEquipmentId(equipHit.object) : null;
+        const targetId = equipHit ? resolveEquipmentId(equipHit.object) : null;
         if (targetId !== currentLookTarget) {
           currentLookTarget = targetId;
           onInspectTarget?.(targetId);
@@ -1551,6 +1589,7 @@ export function createViewer(
       }
     },
     startTour,
+    teleportToServiceRoom,
     exitTour,
     resetTourPosition,
     toggleTechDoor,

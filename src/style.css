@@ -500,14 +500,20 @@ body.touch-device .tour-touch-pad {
   .viewbar > .segmented:not(.modes) {
     flex: 1 1 auto;
     min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
   }
+  .viewbar > .segmented:not(.modes)::-webkit-scrollbar { display: none; }
   .viewbar > .segmented:not(.modes) button,
   .camera-tools button {
+    flex: 0 0 auto;
     padding: 6px 9px;
     font-size: 11.5px;
     min-height: 34px;
     white-space: nowrap;
   }
+  .camera-tools { flex-shrink: 0; }
   .camera-tools button { min-width: 34px; }
 
   /* Maximized 3D viewport */
@@ -672,6 +678,27 @@ body.touch-device .tour-touch-pad {
   .view-footer { display: none; }
   .touch-dpad-btn { width: 42px; height: 42px; min-height: 42px; }
 }
+
+.service-tp-btn {
+  background: #ede9fe;
+  color: #5b21b6;
+  border-color: #c4b5fd;
+}
+.service-tp-btn:hover {
+  background: #ddd6fe;
+  border-color: #8b5cf6;
+  color: #4c1d95;
+}
+.tour-actions .tour-tp-btn {
+  background: #4c1d95;
+  color: #f5f3ff;
+  border-color: #8b5cf6;
+}
+.tour-actions .tour-tp-btn:hover {
+  background: #5b21b6;
+  border-color: #a78bfa;
+}
+
 
 
 

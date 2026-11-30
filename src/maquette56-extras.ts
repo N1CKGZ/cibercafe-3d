@@ -409,27 +409,59 @@ export function buildMaquette56Extras(model: Model, network: Network, box: BoxFn
   // Base física de 56.0 × 71.3 cm con margen perimetral de 3.0 cm
   box(baseAndRoom, { x: r.w / 2, z: r.d / 2, w: base.w, d: base.d }, -r.slab - base.thickness, base.thickness, 0xb58d5e);
 
-  // Tablero eléctrico principal TE-01 en pared posterior del cuarto de servicio
+  // Tablero eléctrico principal TE-01 en pared posterior del cuarto de servicio (con 11 pastillas visibles)
   const panelMesh = box(baseAndRoom, { x: m56Panel.x, z: m56Panel.z, w: m56Panel.w, d: m56Panel.d },
     m56Panel.y, m56Panel.h, 0x8e99a4);
   panelMesh.name = 'TE-01';
-  box(baseAndRoom, { x: m56Panel.x, z: m56Panel.z + m56Panel.d / 2 + 0.008, w: m56Panel.w * 0.78, d: 0.015 },
-    m56Panel.y + 0.14, m56Panel.h * 0.52, 0x3b444f);
-  box(baseAndRoom, { x: m56Panel.x, z: m56Panel.z + m56Panel.d / 2 + 0.014, w: m56Panel.w * 0.62, d: 0.01 },
-    m56Panel.y + 0.72, 0.08, 0xea580c);
+  const teFrontZ = m56Panel.z + m56Panel.d / 2;
+  const panelInner = box(baseAndRoom, { x: m56Panel.x, z: teFrontZ + 0.008, w: m56Panel.w * 0.82, d: 0.015 },
+    m56Panel.y + 0.10, m56Panel.h * 0.62, 0x262f3b);
+  panelInner.name = 'TE-01';
+  const panelHeader = box(baseAndRoom, { x: m56Panel.x, z: teFrontZ + 0.014, w: m56Panel.w * 0.72, d: 0.01 },
+    m56Panel.y + 0.75, 0.075, 0xea580c);
+  panelHeader.name = 'TE-01';
+  // 8 pastillas 1P (CE-01..CE-08) en columna izquierda + 3 pastillas 2P 220V HVAC (CE-09..11) en columna derecha
+  for (let i = 0; i < 8; i++) {
+    const col = i < 4 ? -0.10 : 0.02;
+    const row = i % 4;
+    const br = box(baseAndRoom, { x: m56Panel.x + col, z: teFrontZ + 0.022, w: 0.075, d: 0.018 },
+      m56Panel.y + 0.16 + row * 0.11, 0.075, i === 6 ? 0xf59e0b : 0x111827);
+    br.name = 'TE-01';
+  }
+  for (let i = 0; i < 3; i++) {
+    const brHvac = box(baseAndRoom, { x: m56Panel.x + 0.13, z: teFrontZ + 0.022, w: 0.085, d: 0.020 },
+      m56Panel.y + 0.18 + i * 0.14, 0.10, 0x0d9488);
+    brHvac.name = 'TE-01';
+  }
+  // Conductor de tierra física verde bajando desde TE-01 al piso
+  box(baseAndRoom, { x: m56Panel.x - 0.18, z: m56Panel.z + 0.02, w: 0.022, d: 0.022 }, 0.02, m56Panel.y - 0.02, 0x16a34a);
 
   // Toma eléctrica dedicada PE-UPS en muro del cuarto de servicio
-  box(baseAndRoom, { x: m56UpsOutlet.x, z: m56UpsOutlet.z, w: 0.18, d: 0.06 },
+  const peUps = box(baseAndRoom, { x: m56UpsOutlet.x, z: m56UpsOutlet.z, w: 0.18, d: 0.06 },
     m56UpsOutlet.y - 0.07, 0.14, 0xf2f5f8);
+  peUps.name = 'TE-01';
   box(baseAndRoom, { x: m56UpsOutlet.x, z: m56UpsOutlet.z + 0.032, w: 0.09, d: 0.012 },
     m56UpsOutlet.y - 0.025, 0.05, 0xea580c);
 
-  // UPS-01 en el cuarto de servicio
+  // UPS-01 en el cuarto de servicio (con pantalla LCD verde y 4 tomas de salida)
   const upsMesh = box(baseAndRoom, { x: m56Ups.x, z: m56Ups.z, w: m56Ups.w, d: m56Ups.d },
     m56Ups.y, m56Ups.h, 0x2c333d);
   upsMesh.name = 'UPS-01';
-  box(baseAndRoom, { x: m56Ups.x, z: m56Ups.z + m56Ups.d / 2 + 0.008, w: 0.18, d: 0.012 },
-    0.34, 0.05, 0x22c55e);
+  const upsLcd = box(baseAndRoom, { x: m56Ups.x, z: m56Ups.z + m56Ups.d / 2 + 0.008, w: 0.18, d: 0.012 },
+    0.34, 0.06, 0x22c55e);
+  upsLcd.name = 'UPS-01';
+  box(baseAndRoom, { x: m56Ups.x, z: m56Ups.z + m56Ups.d / 2 + 0.008, w: 0.24, d: 0.010 },
+    0.16, 0.12, 0x1e252e);
+  // 4 contactos traseros/laterales del UPS hacia SW-01, RTR-01, ONT-01 y SRV-01
+  for (let i = 0; i < 4; i++) {
+    box(baseAndRoom, { x: m56Ups.x + m56Ups.w / 2 + 0.006, z: m56Ups.z - 0.06 + i * 0.04, w: 0.012, d: 0.026 },
+      0.22 + i * 0.02, 0.028, 0x94a3b8);
+  }
+
+  // Pasamuros separados en el muro lateral del cuarto de servicio (x = 8.22): azul para Cat6, naranja para electricidad
+  const techWallX = maquette56SceneSpec.technical.x;
+  box(baseAndRoom, { x: techWallX, z: 1.48, w: 0.19, d: 0.24 }, 0.02, 0.14, 0x1d4ed8);
+  box(baseAndRoom, { x: techWallX, z: 0.45, w: 0.19, d: 0.22 }, 0.02, 0.14, 0xea580c);
 
   // Extintor de CO2 junto al acceso del cuarto de servicio
   const ext = new T.Mesh(new T.CylinderGeometry(0.09, 0.09, 0.56, 14), solid(0xc92a2a));
@@ -597,9 +629,11 @@ export function buildMaquette56Extras(model: Model, network: Network, box: BoxFn
     const innerX = pair.side < 0 ? r.wall + pair.indoor.d / 2 : r.w - r.wall - pair.indoor.d / 2;
     const outerX = wallX + pair.side * (0.06 + pair.outdoor.d / 2);
 
-    box(climateGroup, { x: innerX, z: pair.z, w: pair.indoor.d, d: pair.indoor.w }, 2.15, pair.indoor.h, 0xf2f4f5);
-    box(climateGroup, { x: innerX - pair.side * (pair.indoor.d / 2 + 0.006), z: pair.z, w: 0.012, d: pair.indoor.w * 0.84 },
+    const hvacBody = box(climateGroup, { x: innerX, z: pair.z, w: pair.indoor.d, d: pair.indoor.w }, 2.15, pair.indoor.h, 0xf2f4f5);
+    hvacBody.name = `HVAC-${pair.key}`;
+    const hvacVent = box(climateGroup, { x: innerX - pair.side * (pair.indoor.d / 2 + 0.006), z: pair.z, w: 0.012, d: pair.indoor.w * 0.84 },
       2.19, 0.06, 0x3b4854);
+    hvacVent.name = `HVAC-${pair.key}`;
 
     box(climateGroup, { x: outerX, z: pair.z, w: pair.outdoor.d, d: pair.outdoor.w }, 0.90, pair.outdoor.h, 0xe7ebee);
     const fan = new T.Mesh(new T.CylinderGeometry(pair.outdoor.h * 0.34, pair.outdoor.h * 0.34, 0.02, 20), solid(0x27323c));

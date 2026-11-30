@@ -54,6 +54,8 @@ selectOptions(chair, Object.entries(chairStates));
 chair.value = 'occupied';
 
 const tourStart = element<HTMLButtonElement>('tour-start');
+const tourServiceRoom = element<HTMLButtonElement>('tour-service-room');
+const tourTpService = element<HTMLButtonElement>('tour-tp-service');
 const tourExit = element<HTMLButtonElement>('tour-exit');
 const tourReset = element<HTMLButtonElement>('tour-reset');
 const tourIso = element<HTMLButtonElement>('tour-iso');
@@ -74,6 +76,7 @@ if (isTouchDevice) document.body.classList.add('touch-device');
 
 function onTourState(active: boolean, locked: boolean) {
   tourStart.hidden = active;
+  tourServiceRoom.hidden = active;
   tourStart.setAttribute('aria-pressed', String(active));
   element('iso').setAttribute('aria-pressed', String(!active && !rackView));
   element('top').setAttribute('aria-pressed', 'false');
@@ -116,10 +119,47 @@ function onInspectTarget(target: string | null) {
   }
 }
 
+function serviceRoomExtraFicha(id: string): { name: string; fields: [string, string][] } | undefined {
+  if (id === 'TE-01') {
+    return {
+      name: 'Tablero eléctrico principal',
+      fields: [
+        ['Ubicación en maqueta (1:20)', 'Pared trasera del cuarto de servicio, a 2.3 cm de la pared izquierda del cuarto y a 4.5 cm de altura.'],
+        ['Tamaño en maqueta', '2.8 cm de ancho × 4.5 cm de alto × 0.8 cm de fondo (56 × 90 × 16 cm reales).'],
+        ['Pastillas visibles', '8 pastillas 1P (CE-01..CE-08) + 3 pastillas 2P 220V (CE-09..11 en verde agua para aires HVAC).'],
+        ['Tierra física y PE-UPS', 'Cable verde hacia el piso + toma dedicada PE-UPS justo debajo a 2.2 cm del piso.'],
+        ['Salida eléctrica', 'Sale por pasamuros naranja en el muro izquierdo del cuarto (a 2.2 cm del muro trasero), separado del Cat6.'],
+      ],
+    };
+  }
+  if (id === 'UPS-01') {
+    return {
+      name: 'No-Break / Respaldo de energía (2000VA)',
+      fields: [
+        ['Ubicación en maqueta (1:20)', 'Sobre el piso, entre el muro izquierdo y el Rack (a 2.2 cm del muro izquierdo, 5.2 cm del trasero).'],
+        ['Tamaño en maqueta', '1.9 cm ancho × 2.2 cm fondo × 2.3 cm alto (38 × 44 × 46 cm reales).'],
+        ['Entrada eléctrica', 'Se enchufa a la toma dedicada PE-UPS (circuito CE-07 desde TE-01).'],
+        ['4 salidas respaldadas', '4 cables negros curvos hacia SW-01, RTR-01, ONT-01 y servidor SRV-01.'],
+      ],
+    };
+  }
+  if (id === 'HVAC-03') {
+    return {
+      name: 'Minisplit Inverter 12,000 BTU/h (Cuarto de servicio)',
+      fields: [
+        ['Ubicación en maqueta (1:20)', 'Muro derecho interior del cuarto de servicio, centrado a 10.0 cm del fondo y 10.8 cm de altura.'],
+        ['Condensadora exterior', 'CX-03 montada afuera del muro derecho sobre el margen perimetral de 3 cm.'],
+        ['Alimentación y tuberías', 'Circuito 220V CE-11 desde TE-01 + 2 tuberías (refrigerante y drenaje) atravesando el muro.'],
+      ],
+    };
+  }
+  return undefined;
+}
+
 function openTourModal(id: string) {
   if (!id) return;
   selectEquipment(id);
-  const ficha = equipmentFicha(activeNetwork(), id);
+  const ficha = serviceRoomExtraFicha(id) ?? equipmentFicha(activeNetwork(), id);
   if (!ficha) return;
   viewer?.unlockPointer();
   tourModalTitle.textContent = `${id} · ${ficha.name}`;
@@ -483,6 +523,7 @@ function setMode(next: ViewerMode) {
       : next === 'infrastructure' ? 'infrastructure-title'
       : isFinal ? 'final-title' : 'inspector-title');
   tourStart.hidden = enabled;
+  tourServiceRoom.hidden = enabled;
   for (const [index, button] of modes.entries()) {
     const activeTab = index === ['technical', 'maquette', 'infrastructure', 'final'].indexOf(next);
     button.setAttribute('aria-pressed', String(activeTab));
@@ -796,11 +837,22 @@ element('center').addEventListener('click', () => viewer?.center());
 element('in').addEventListener('click', () => viewer?.zoom(1.2));
 element('out').addEventListener('click', () => viewer?.zoom(1 / 1.2));
 
+function enterServiceRoom360() {
+  rackView = false;
+  element('rack-view').setAttribute('aria-pressed', 'false');
+  closeTourModal(false);
+  setMobileSheet(false);
+  viewer?.teleportToServiceRoom();
+}
+
 tourStart.addEventListener('click', () => {
   rackView = false;
   element('rack-view').setAttribute('aria-pressed', 'false');
   viewer?.startTour();
 });
+tourServiceRoom.addEventListener('click', enterServiceRoom360);
+tourTpService.addEventListener('click', enterServiceRoom360);
+element('final-teleport-service').addEventListener('click', enterServiceRoom360);
 tourExit.addEventListener('click', () => {
   closeTourModal(false);
   viewer?.exitTour();

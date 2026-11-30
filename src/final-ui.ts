@@ -168,6 +168,16 @@ export function finalUI(
     if (ficha) {
       h3.textContent = `${id} · ${ficha.name}`;
       add(ficha.fields);
+      if (id === 'RACK-01') {
+        add([
+          ['Cuarto de servicio (maqueta 1:20)', '10.5 cm de ancho × 17.0 cm de fondo × 13.0 cm de altura (esquina trasera derecha).'],
+          ['Puerta técnica', '4.5 cm de ancho × 10.5 cm de alto en la pared frontal del cuarto (abre hacia adentro).'],
+          ['Rack y equipos (medidas en cm)', 'Gabinete 3.5 × 3.5 × 5.5 cm en la esquina derecha trasera. De arriba a abajo: SRV-01 (arriba), PP-01 (48p), SW-01 (48p), RTR-01, ONT-01.'],
+          ['TE-01 y UPS-01 (en cm)', 'Tablero TE-01 (2.8 × 4.5 cm) en pared trasera izquierda con 11 pastillas + toma PE-UPS debajo + UPS-01 (1.9 × 2.2 × 2.3 cm) en el piso.'],
+          ['Pasamuros separados', 'En el muro izquierdo del cuarto: ranura NARANJA (luz) a 2.2 cm del fondo y ranura AZUL (Cat6) a 7.4 cm del fondo.'],
+          ['Climatización HVAC-03', 'Minisplit 12k BTU en el muro derecho a 10.0 cm del fondo y 10.8 cm de altura + condensadora CX-03 afuera (margen 3 cm).'],
+        ]);
+      }
       if (id === 'SW-01') {
         add([['Rol en la topología', 'Nodo central de la topología en estrella: cada una de las 26 PCs + SRV-01 + RTR-01 tiene su puerto dedicado.']]);
       }

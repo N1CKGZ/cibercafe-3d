@@ -34,7 +34,8 @@
           <div class="segmented" role="group" aria-label="Cámara">
             <button id="iso" type="button" aria-pressed="true">Isométrica</button>
             <button id="top" type="button" aria-pressed="false">Superior</button>
-            <button id="tour-start" type="button" aria-pressed="false" class="tour-btn">Iniciar recorrido</button>
+            <button id="tour-start" type="button" aria-pressed="false" class="tour-btn">Recorrido</button>
+            <button id="tour-service-room" type="button" class="service-tp-btn" title="Teletransportar adentro del cuarto de servicio (360°)">Cuarto servicio</button>
           </div>
           <div class="camera-tools" role="group" aria-label="Zoom y encuadre">
             <button id="out" type="button" aria-label="Alejar">−</button>
@@ -48,8 +49,9 @@
           <div id="tour-hud" class="tour-hud" hidden>
             <div class="tour-header">
               <div class="tour-actions" role="group" aria-label="Acciones de recorrido">
-                <button id="tour-exit" type="button">Salir del recorrido</button>
-                <button id="tour-reset" type="button">Volver a la entrada</button>
+                <button id="tour-exit" type="button">Salir</button>
+                <button id="tour-tp-service" type="button" class="tour-tp-btn">Cuarto de servicio</button>
+                <button id="tour-reset" type="button">Ir a entrada</button>
                 <button id="tour-iso" type="button">Vista isométrica</button>
                 <button id="tour-door" type="button">Puerta técnica: Abierta</button>
               </div>
@@ -130,8 +132,9 @@
           <h2 id="final-title">Versión final</h2>
           <p class="muted">Base 56 × 71.3 cm (margen 3 cm · interior 50 × 65.3 cm) · 5 mesas de 36 × 5 × 3 cm · sillas 6 cm · 25 PCs + ADM-01 + SRV-01.</p>
           <div class="network-actions">
+            <button id="final-teleport-service" type="button" class="service-tp-btn">Entrar al cuarto de servicio (360°)</button>
+            <button id="final-focus-rack" type="button">Ver cuarto abierto (detalle)</button>
             <button id="final-focus-station" type="button">Acercar conexiones del puesto</button>
-            <button id="final-focus-rack" type="button">Ver cuarto de servicio</button>
             <button id="final-reset" type="button">Vista completa</button>
           </div>
           <label for="final-station">Equipo o computadora</label>
